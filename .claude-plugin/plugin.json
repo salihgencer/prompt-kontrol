@@ -1,0 +1,6 @@
+{
+  "name": "prompt-kontrol",
+  "version": "0.1.0",
+  "description": "Yazdığın promptu göndermeden önce sohbet bağlamıyla kontrol eder, puanlar ve açık karar kaldıysa daha iyi bir hali önerir.",
+  "types": "./types/index.d.ts"
+}
