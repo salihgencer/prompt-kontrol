@@ -15,8 +15,10 @@ const GUESS_NOTE =
   'Text in [square brackets] in this prompt was guessed by a prompt checker; the user saw it and left it in. Treat it as an assumption: if the project contradicts it, go by what you find and tell the user.'
 
 const TIME_LIMIT_MS = 10_000
-const SWAP_TRIES = 40
-const SWAP_WAIT_MS = 50
+const BOX_TRIES = 20
+/** Tries spent waiting for the dropped prompt to come back to the box. */
+const BACK_TRIES = 10
+const BOX_WAIT_MS = 50
 
 /** Null when there is nothing to ask: switched off, clear, or failed. */
 async function check($: EngineInterface, text: string): Promise<Verdict | null> {
@@ -70,19 +72,31 @@ async function ask($: EngineInterface, verdict: Verdict, suggestion: string): Pr
 }
 
 /**
- * Swaps the dropped prompt for the suggestion. The engine puts a dropped prompt
- * back in the box once the hook has answered, so this waits for it to stand there.
+ * Leaves `wanted` in the box in place of the dropped prompt; resolves whether it
+ * is there. The terminal puts a dropped prompt back once the hook has answered,
+ * so this waits for it. The desktop app may never do so: then `wanted` goes in
+ * after whatever the box holds, so nothing typed meanwhile is lost.
  */
-function swapInBox($: EngineInterface, prompt: string, suggestion: string, tries = SWAP_TRIES): void {
-  $.clock.after(SWAP_WAIT_MS, async () => {
-    const box = await $.prompt.read()
-    if (box.text.includes(prompt)) {
-      const { isFilled } = await $.prompt.fill({ text: box.text.replace(prompt, () => suggestion) })
-      if (isFilled) return
-    }
-    if (tries > 1) swapInBox($, prompt, suggestion, tries - 1)
-    else $.ui.log(`Öneri satıra konamadı:\n${suggestion}`)
-  })
+async function putInBox($: EngineInterface, prompt: string, wanted: string): Promise<boolean> {
+  for (let tried = 1; tried <= BOX_TRIES; tried++) {
+    await $.clock.sleep(BOX_WAIT_MS)
+    const { text } = await $.prompt.read()
+    const isBack = text.includes(prompt)
+    if (isBack && wanted === prompt) return true
+    if (!isBack && tried < BACK_TRIES) continue
+
+    const { isFilled, refusal } = await $.prompt.fill(
+      isBack
+        ? { text: text.replace(prompt, () => wanted) }
+        : { text: text === '' ? wanted : `\n${wanted}`, mode: 'append' },
+    )
+    if (isFilled) return true
+    // No box, or the text may have landed unseen: another fill could double it.
+    // Any other refusal kept the text out, an open dialog say, and may pass.
+    if (refusal === 'no_composer' || refusal === 'unanswered') return false
+  }
+
+  return false
 }
 
 /** The prompt with `text`, and the note when a guess of the suggestion is still in it. */
@@ -115,18 +129,16 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const isTypedPrompt =
-      e.origin.kind === 'composer' &&
-      e.command === undefined &&
-      e.turnId === undefined &&
-      // The reviewer does not see images, so "fix this" would always look vague.
-      (e.attachments ?? []).length === 0
-    if (!isTypedPrompt) return next(e)
+    if (e.origin.kind !== 'composer' || e.command !== undefined) return next(e)
 
     const edited = editing
     const wasReturned = returned === e.text
     editing = null
     returned = null
+
+    // The reviewer does not see images, so "fix this" would always look vague.
+    const isChecked = e.turnId === undefined && (e.attachments ?? []).length === 0
+    if (!isChecked) return next(edited === null ? e : withNote(e, e.text, edited))
 
     const { text, bypass } = stripBypass(e.text)
     if (bypass) return next({ ...e, text })
@@ -142,13 +154,19 @@ export const register: Register = on => {
     if (answer === SEND_MINE) return next(e)
     if (answer === SEND_SUGGESTION) return next(withNote(e, suggestion, suggestion))
     if (answer === EDIT_SUGGESTION) {
-      editing = suggestion
-      swapInBox($, e.text, suggestion)
-      return { drop: 'Öneri satırda, düzenleyip gönderebilirsin.' }
+      $.clock.after(0, async () => {
+        if (await putInBox($, e.text, suggestion)) editing = suggestion
+        else $.ui.log(`Öneri satıra konamadı, buradan kopyalayabilirsin:\n${suggestion}`)
+      })
+      return { drop: 'Gönderilmedi, öneri satıra geliyor.' }
     }
     if (answer === null || answer === EDIT_MINE) {
       returned = e.text
-      return { drop: 'Gönderilmedi, metnin satırda.' }
+      $.clock.after(0, async () => {
+        if (await putInBox($, e.text, e.text)) return
+        $.ui.log(`Metnin satıra konamadı, buradan kopyalayabilirsin:\n${e.text}`)
+      })
+      return { drop: 'Gönderilmedi, metnin satıra dönüyor.' }
     }
 
     return next({ ...e, text: `${text}\n\n${answer}` })
