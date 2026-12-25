@@ -14,6 +14,8 @@ type Setup = {
   hasNoDialog?: boolean
   hangs?: 'model' | 'messages'
   isBroken?: boolean
+  /** How many `$.prompt.fill` calls the box turns down first. The kit strips a refusal's cause. */
+  refusals?: number
 }
 
 function engine(on: On, setup: Setup = {}) {
@@ -26,8 +28,9 @@ function engine(on: On, setup: Setup = {}) {
     notes: [] as (readonly string[])[],
     checked: [] as string[],
     asked: [] as { question: string; labels: string[] }[],
-    /** The prompt box: emptied at Enter; on a drop the engine puts the prompt back. */
+    /** The prompt box: emptied at Enter. On a drop the terminal puts the prompt back, the desktop app may not. */
     box: '',
+    fills: 0,
     logs: [] as string[],
     toasts: [] as string[],
   }
@@ -82,8 +85,10 @@ function engine(on: On, setup: Setup = {}) {
   })
   on('prompt.read', () => ({ value: { text: seen.box, cursor: 0 } }))
   on('prompt.fill', (_, e) => {
-    seen.box = e.text
-    return { isFilled: true, text: e.text, cursor: e.text.length }
+    seen.fills += 1
+    if (seen.fills <= (setup.refusals ?? 0)) return { isFilled: false, text: seen.box, cursor: 0 }
+    seen.box = e.mode === 'append' ? seen.box + e.text : e.text
+    return { isFilled: true, text: seen.box, cursor: seen.box.length }
   })
   on('ui.log', (_, e) => {
     seen.logs.push(e.text)
@@ -178,13 +183,66 @@ describe('seçenekler', () => {
     expect(seen.box).toBe(`bu arada yazdığım\n${SUGGESTION}`)
   })
 
-  test('satıra al: metin satıra hiç dönmezse öneri kaybolmaz', async ($, on) => {
+  test('satıra al: metin satıra hiç dönmezse öneri yine satıra gelir', async ($, on) => {
+    const seen = engine(on, { answer: 'Öneriyi satıra al' })
+    await $.prompt.submit(typed(VAGUE))
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe(SUGGESTION)
+    expect(seen.logs).toEqual([])
+
+    await $.prompt.submit(typed('düzenlenmiş uzun bir öneri metni'))
+    expect(seen.checked.length).toBe(1)
+  })
+
+  test('satıra al: metin dönmezse bu arada yazılan silinmez', async ($, on) => {
     const seen = engine(on, { answer: 'Öneriyi satıra al' })
     await $.prompt.submit(typed(VAGUE))
     seen.box = 'başka bir şey'
     await seen.clock.advance(5_000)
-    expect(seen.box).toBe('başka bir şey')
+    expect(seen.box).toBe(`başka bir şey\n${SUGGESTION}`)
+  })
+
+  for (const [name, back] of [['metin döndüyse', VAGUE], ['satır boşsa', '']] as const) {
+    test(`satıra al: satır metni önce almazsa yeniden denenir (${name})`, async ($, on) => {
+      const seen = engine(on, { answer: 'Öneriyi satıra al', refusals: 2 })
+      await $.prompt.submit(typed(VAGUE))
+      seen.box = back
+      await seen.clock.advance(5_000)
+      expect(seen.box).toBe(SUGGESTION)
+      expect(seen.logs).toEqual([])
+    })
+  }
+
+  test('satıra al: satır metni hiç almazsa öneri kaybolmaz, sonraki prompt kontrol edilir', async ($, on) => {
+    const seen = engine(on, { answer: 'Öneriyi satıra al', refusals: Infinity })
+    await $.prompt.submit(typed(VAGUE))
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe('')
+    expect(seen.logs.length).toBe(1)
     expect(seen.logs[0]?.includes(SUGGESTION)).toBe(true)
+
+    await $.prompt.submit(typed('bambaşka uzun bir istek daha'))
+    expect(seen.checked.length).toBe(2)
+  })
+
+  test('satıra al: öneri satıra gelmeden yazılan prompt kontrol edilir', async ($, on) => {
+    const seen = engine(on, { answer: 'Öneriyi satıra al' })
+    await $.prompt.submit(typed(VAGUE))
+    await $.prompt.submit(typed('bambaşka uzun bir istek daha'))
+    expect(seen.checked.length).toBe(2)
+  })
+
+  test('satıra al: öneri görselle gönderilirse sonraki prompt kontrol edilir', async ($, on) => {
+    const seen = engine(on, { verdict: { ...open, suggestion: GUESSED }, answer: 'Öneriyi satıra al' })
+    await $.prompt.submit(typed(VAGUE))
+    await seen.clock.advance(5_000)
+    await $.prompt.submit({ ...typed(GUESSED), attachments: [{ type: 'image' }] } as never)
+    expect(seen.sent).toEqual([GUESSED])
+    expect(seen.notes[0]?.length).toBe(1)
+    expect(seen.checked.length).toBe(1)
+
+    await $.prompt.submit(typed('bambaşka uzun bir istek daha'))
+    expect(seen.checked.length).toBe(2)
   })
 
   test('tahminli öneride önce düzenleme sunulur, tahminler belirtilir', async ($, on) => {
@@ -211,6 +269,7 @@ describe('seçenekler', () => {
     test(`satıra alınan öneride ${name}`, async ($, on) => {
       const seen = engine(on, { verdict: { ...open, suggestion: GUESSED }, answer: 'Öneriyi satıra al' })
       await $.prompt.submit(typed(VAGUE))
+      await seen.clock.advance(5_000)
       await $.prompt.submit(typed(edited))
       expect(seen.sent).toEqual([edited])
       expect(seen.notes[0]?.length).toBe(count)
@@ -236,6 +295,16 @@ describe('seçenekler', () => {
     expect(seen.sent).toEqual([VAGUE])
     expect(seen.checked.length).toBe(1)
   })
+
+  for (const answer of [null, 'Düzenleyeyim']) {
+    test(`${answer ?? 'Esc'}: metin satıra dönmezse geri konur`, async ($, on) => {
+      const seen = engine(on, { verdict: { ...open, suggestion: '' }, answer })
+      await $.prompt.submit(typed(VAGUE))
+      await seen.clock.advance(5_000)
+      expect(seen.box).toBe(VAGUE)
+      expect(seen.sent).toEqual([])
+    })
+  }
 
   test('uzun yapıştırmada öneri sunulmaz', async ($, on) => {
     const seen = engine(on, { answer: 'Benimkini gönder' })
