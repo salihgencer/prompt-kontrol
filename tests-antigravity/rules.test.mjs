@@ -89,6 +89,14 @@ describe('parseVerdict', () => {
     assert.equal(parseVerdict('{"quality":50}'), null)
     assert.equal(parseVerdict(''), null)
   })
+
+  test('etrafında süslü parantezli log veya metin olsa da geçerli karar JSON nesnesini ayıklar', () => {
+    const noisy =
+      'debug {"event":"start"} info\n' +
+      JSON.stringify(good) +
+      '\nfooter {not valid json}'
+    assert.deepEqual(parseVerdict(noisy), good)
+  })
 })
 
 describe('review prompt & constants', () => {
@@ -103,18 +111,22 @@ describe('review prompt & constants', () => {
 })
 
 describe('state', () => {
-  test('varsayılan açık, toggle ile kapanıp açılır', () => {
+  test('varsayılan açık, toggle ile kapanıp açılır ve PLUGIN_DATA farkından etkilenmez', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-state-'))
+    const pluginDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-pdata-'))
     try {
-      const env = { PLUGIN_DATA: dir }
-      assert.equal(resolveStateDir(env), dir)
-      assert.equal(isControlOff(env), false)
-      assert.equal(setControlOff(true, env), true)
-      assert.equal(isControlOff(env), true)
-      assert.equal(setControlOff(false, env), false)
-      assert.equal(isControlOff(env), false)
+      const skillEnv = { PROMPT_KONTROL_STATE_DIR: dir }
+      const hookEnv = { PROMPT_KONTROL_STATE_DIR: dir, PLUGIN_DATA: pluginDataDir }
+      assert.equal(resolveStateDir(skillEnv), dir)
+      assert.equal(resolveStateDir(hookEnv), dir)
+      assert.equal(isControlOff(hookEnv), false)
+      assert.equal(setControlOff(true, skillEnv), true)
+      assert.equal(isControlOff(hookEnv), true)
+      assert.equal(setControlOff(false, skillEnv), false)
+      assert.equal(isControlOff(hookEnv), false)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
+      fs.rmSync(pluginDataDir, { recursive: true, force: true })
     }
   })
 
@@ -122,7 +134,7 @@ describe('state', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-corrupt-'))
     try {
       fs.writeFileSync(path.join(dir, 'state.json'), '{bozuk json', 'utf8')
-      assert.equal(isControlOff({ PLUGIN_DATA: dir }), false)
+      assert.equal(isControlOff({ PROMPT_KONTROL_STATE_DIR: dir }), false)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

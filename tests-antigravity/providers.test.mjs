@@ -8,6 +8,7 @@ import {
   PROVIDER_ORDER,
   detectProviders,
   findExecutable,
+  resolveSpawnCommand,
   reviewWithProviders,
 } from '../scripts/lib/providers.mjs'
 
@@ -259,6 +260,106 @@ describe('reviewWithProviders', () => {
       assert.equal(res2.status, 'ok')
       assert.equal(res2.provider, 'opencode')
       assert.deepEqual(res2.verdict, OPEN)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('SIGTERM yakalayan takılı CLI SIGKILL ile gerçekten sonlandırılır', async () => {
+    const pidFile = path.join(os.tmpdir(), `pk-sigkill-${Date.now()}.pid`)
+    const dir = makeFakeBinDir({
+      agy: `
+        const fs = require('node:fs')
+        process.on('SIGTERM', () => {})
+        fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
+        setTimeout(() => {}, 30000)
+      `,
+    })
+    try {
+      const res = await reviewWithProviders({
+        context: '<conversation>\n</conversation>',
+        prompt: 'bekle',
+        timeoutMs: 250,
+        env: { PATH: dir },
+      })
+      assert.deepEqual(res, { status: 'failed', tried: ['agy'] })
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+      let alive = true
+      try {
+        process.kill(pid, 0)
+      } catch {
+        alive = false
+      }
+      assert.equal(alive, false, `Expected child PID ${pid} to be terminated by SIGKILL`)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+      fs.rmSync(pidFile, { force: true })
+    }
+  })
+
+  test('birincil CLI takılırsa kalan bütçe ile sıradaki CLI yedeğine geçilir', async () => {
+    const dir = makeFakeBinDir({
+      agy: `setTimeout(() => {}, 30000)`,
+      claude: `
+        process.stdin.resume()
+        process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))}))
+      `,
+    })
+    try {
+      const res = await reviewWithProviders({
+        context: '<conversation>\n</conversation>',
+        prompt: 'devam et',
+        timeoutMs: 1200,
+        env: { PATH: dir },
+      })
+      assert.equal(res.status, 'ok')
+      assert.equal(res.provider, 'claude')
+      assert.deepEqual(res.verdict, CLEAR)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('uzun bağlam argv limitini aşmaz (agy için güvenli kırpma)', async () => {
+    const dir = makeFakeBinDir({
+      agy: `
+        const arg = process.argv[3]
+        if (arg.length > 26000) process.exit(7)
+        process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
+      `,
+    })
+    try {
+      const hugeContext = `<conversation>\n${'a'.repeat(30000)}\n</conversation>`
+      const res = await reviewWithProviders({
+        context: hugeContext,
+        prompt: 'kısa soru',
+        env: { PATH: dir },
+      })
+      assert.equal(res.status, 'ok')
+      assert.equal(res.provider, 'agy')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('Windows .cmd npm shim dosyaları node + script yoluna çözümlenir (shell:false güvenli)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-winshim-'))
+    try {
+      const targetDir = path.join(dir, 'node_modules', 'agy', 'bin')
+      fs.mkdirSync(targetDir, { recursive: true })
+      const script = path.join(targetDir, 'cli.js')
+      fs.writeFileSync(script, 'console.log("ok")', 'utf8')
+      const cmdFile = path.join(dir, 'agy.cmd')
+      fs.writeFileSync(
+        cmdFile,
+        '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\agy\\bin\\cli.js" %*\r\n',
+        'utf8',
+      )
+
+      const resolved = resolveSpawnCommand(cmdFile, ['-p', 'hi'], 'win32')
+      assert.equal(resolved.command, process.execPath)
+      assert.deepEqual(resolved.args, [script, '-p', 'hi'])
+      assert.equal(resolved.shell, false)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

@@ -9,6 +9,8 @@ export const PROVIDER_ORDER = Object.freeze(['agy', 'claude', 'codex', 'opencode
 
 const DEFAULT_TIMEOUT_MS = 10_000
 const MAX_OUTPUT_BYTES = 512 * 1024
+const MAX_ARGV_PROMPT = 24_000
+const SIGKILL_GRACE_MS = 200
 
 function isExecutableFile(filePath) {
   try {
@@ -45,11 +47,46 @@ export function detectProviders(env = process.env) {
   return PROVIDER_ORDER.filter(name => findExecutable(name, env) !== null)
 }
 
-function buildCommandSpec(provider, fullPrompt, env) {
+/**
+ * Resolves Windows npm `.cmd`/`.bat` shims directly to `node <script>` so
+ * `spawn(..., { shell: false })` works on Node 18.20+/20.12+/22+ without
+ * exposing prompt arguments to `cmd.exe` parsing.
+ */
+export function resolveSpawnCommand(executable, args, platform = process.platform) {
+  if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable)) {
+    try {
+      const content = fs.readFileSync(executable, 'utf8')
+      const match = /"%dp0%\\([^"]+\.(?:js|mjs|cjs))"/i.exec(content)
+      if (match) {
+        const scriptPath = path.join(path.dirname(executable), match[1].replace(/\\/g, path.sep))
+        if (fs.existsSync(scriptPath)) {
+          return { command: process.execPath, args: [scriptPath, ...args], shell: false }
+        }
+      }
+    } catch {
+      // Fall through to executable below.
+    }
+  }
+  return { command: executable, args, shell: false }
+}
+
+function buildArgvPrompt(context, prompt) {
+  const full = buildReviewPrompt(context, prompt, shorten)
+  if (full.length <= MAX_ARGV_PROMPT) return full
+  const contextBudget = Math.max(2_000, MAX_ARGV_PROMPT - (full.length - context.length))
+  return buildReviewPrompt(shorten(context, contextBudget), prompt, shorten)
+}
+
+function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
   switch (provider) {
     case 'agy':
       return {
-        args: ['-p', fullPrompt, '--model', env?.PROMPT_KONTROL_AGY_MODEL || 'gemini-helium-low'],
+        args: [
+          '-p',
+          buildArgvPrompt(context, prompt),
+          '--model',
+          env?.PROMPT_KONTROL_AGY_MODEL || 'gemini-helium-low',
+        ],
         stdinText: null,
       }
     case 'claude':
@@ -75,7 +112,7 @@ function buildCommandSpec(provider, fullPrompt, env) {
       if (env?.PROMPT_KONTROL_OPENCODE_MODEL) {
         args.push('--model', env.PROMPT_KONTROL_OPENCODE_MODEL)
       }
-      args.push(fullPrompt)
+      args.push(buildArgvPrompt(context, prompt))
       return { args, stdinText: null }
     }
     default:
@@ -87,10 +124,11 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
   return new Promise(resolve => {
     if (timeoutMs <= 0) return resolve({ ok: false, stdout: '' })
 
+    const target = resolveSpawnCommand(executable, args)
     let child
     try {
-      child = spawn(executable, args, {
-        shell: false,
+      child = spawn(target.command, target.args, {
+        shell: target.shell,
         stdio: [stdinText !== null ? 'pipe' : 'ignore', 'pipe', 'ignore'],
         env: { ...env, PROMPT_KONTROL_INTERNAL: '1' },
       })
@@ -99,31 +137,37 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
     }
 
     let settled = false
+    let timedOut = false
     let stdout = ''
     let killTimer
+    let reapTimer
+
     const finish = result => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       if (killTimer) clearTimeout(killTimer)
+      if (reapTimer) clearTimeout(reapTimer)
       resolve(result)
     }
 
     const timer = setTimeout(() => {
+      timedOut = true
       try {
         child.kill('SIGTERM')
       } catch {
-        // Ignore kill error on already exited process.
+        return finish({ ok: false, stdout: '' })
       }
       killTimer = setTimeout(() => {
         try {
           child.kill('SIGKILL')
         } catch {
-          // Ignore.
+          return finish({ ok: false, stdout: '' })
         }
-      }, 200)
+        reapTimer = setTimeout(() => finish({ ok: false, stdout: '' }), 100)
+        reapTimer.unref?.()
+      }, SIGKILL_GRACE_MS)
       killTimer.unref?.()
-      finish({ ok: false, stdout: '' })
     }, timeoutMs)
     timer.unref?.()
 
@@ -133,7 +177,10 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
     })
 
     child.on('error', () => finish({ ok: false, stdout: '' }))
-    child.on('close', code => finish({ ok: code === 0, stdout }))
+    child.on('close', code => {
+      if (timedOut) return finish({ ok: false, stdout: '' })
+      finish({ ok: code === 0, stdout })
+    })
 
     if (stdinText !== null && child.stdin) {
       child.stdin.on('error', () => {
@@ -174,11 +221,17 @@ export async function reviewWithProviders({
   const deadline = Date.now() + budgetMs
   const tried = []
 
-  for (const { name, executable } of available) {
+  for (let i = 0; i < available.length; i++) {
+    const { name, executable } = available[i]
     const remaining = deadline - Date.now()
     if (remaining <= 0) break
 
-    const spec = buildCommandSpec(name, fullPrompt, env)
+    const hasMore = i < available.length - 1
+    const attemptTimeout = hasMore
+      ? Math.max(100, Math.min(remaining, Math.floor(remaining * 0.65)))
+      : remaining
+
+    const spec = buildCommandSpec(name, context, prompt, fullPrompt, env)
     if (!spec) continue
 
     tried.push(name)
@@ -186,7 +239,7 @@ export async function reviewWithProviders({
       executable,
       spec.args,
       spec.stdinText,
-      remaining,
+      attemptTimeout,
       env,
     )
     if (!ok) continue

@@ -43,18 +43,8 @@ function score(value) {
     : null
 }
 
-export function parseVerdict(text) {
-  const json = /\{[\s\S]*\}/.exec(text)?.[0]
-  if (json === undefined) return null
-
-  let raw
-  try {
-    raw = JSON.parse(json)
-  } catch {
-    return null
-  }
-
-  if (raw === null || typeof raw !== 'object') return null
+function validateVerdict(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
 
   const quality = score(raw.quality)
   const impact = score(raw.impact)
@@ -68,6 +58,70 @@ export function parseVerdict(text) {
     impact,
     suggestion: typeof raw.suggestion === 'string' ? raw.suggestion.trim() : '',
   }
+}
+
+function tryParseJsonVerdict(candidate) {
+  try {
+    return validateVerdict(JSON.parse(candidate))
+  } catch {
+    return null
+  }
+}
+
+function extractBalancedObjects(text) {
+  const objects = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (ch === '\\') {
+        escaped = true
+      } else if (ch === '"') {
+        inString = false
+      }
+      continue
+    }
+
+    if (ch === '"') {
+      inString = true
+    } else if (ch === '{') {
+      if (depth === 0) start = i
+      depth += 1
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1
+      if (depth === 0 && start !== -1) {
+        objects.push(text.slice(start, i + 1))
+        start = -1
+      }
+    }
+  }
+  return objects
+}
+
+export function parseVerdict(text) {
+  if (typeof text !== 'string' || text.trim() === '') return null
+
+  const direct = tryParseJsonVerdict(text.trim())
+  if (direct !== null) return direct
+
+  for (const match of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    const fenced = tryParseJsonVerdict(match[1].trim())
+    if (fenced !== null) return fenced
+  }
+
+  const candidates = extractBalancedObjects(text)
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const parsed = tryParseJsonVerdict(candidates[i])
+    if (parsed !== null) return parsed
+  }
+
+  return null
 }
 
 export function buildReviewPrompt(context, prompt, shortenFn) {

@@ -75,8 +75,10 @@ describe('parseTranscript', () => {
         ],
       }),
       JSON.stringify({ userMessage: 'kullanıcı mesajı' }),
+      JSON.stringify({ userMessage: '   ' }),
       JSON.stringify({ assistantMessage: 'asistan mesajı' }),
       JSON.stringify({ type: 'user', message: { role: 'user', content: 'iç içe mesaj' } }),
+      JSON.stringify({ role: 'model', parts: [{ text: 'gemini yanıtı' }] }),
       '',
     ].join('\n')
 
@@ -87,6 +89,7 @@ describe('parseTranscript', () => {
       { role: 'user', text: 'kullanıcı mesajı' },
       { role: 'assistant', text: 'asistan mesajı' },
       { role: 'user', text: 'iç içe mesaj' },
+      { role: 'assistant', text: 'gemini yanıtı' },
     ])
   })
 })
@@ -132,7 +135,7 @@ describe('collectContext', () => {
     }
   })
 
-  test('transcript, proje kuralı ve git durumunu birlikte paketler', async () => {
+  test('transcript, proje kuralı ve git durumunu birlikte paketler; sondaki mevcut promptu yinelemez', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-ctx-'))
     const transcript = path.join(dir, 'transcript.jsonl')
     try {
@@ -142,12 +145,18 @@ describe('collectContext', () => {
         [
           JSON.stringify({ role: 'user', text: 'ilk görev' }),
           JSON.stringify({ role: 'assistant', text: 'Tamamlandı.' }),
+          JSON.stringify({ role: 'user', text: 'mevcut prompt' }),
         ].join('\n'),
         'utf8',
       )
 
-      const out = await collectContext({ transcriptPath: transcript, cwd: dir })
+      const out = await collectContext({
+        transcriptPath: transcript,
+        cwd: dir,
+        currentPrompt: 'mevcut prompt',
+      })
       assert.ok(out.includes('<conversation>\nuser: ilk görev\nassistant: Tamamlandı.\n</conversation>'))
+      assert.equal(out.includes('mevcut prompt'), false)
       assert.ok(out.includes('<project>\nAGENTS.md:\nKURAL: TypeScript\n</project>'))
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })

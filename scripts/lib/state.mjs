@@ -3,8 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 export function resolveStateDir(env = process.env) {
-  const fromPlugin = env?.PLUGIN_DATA?.trim()
-  if (fromPlugin) return fromPlugin
+  const custom = env?.PROMPT_KONTROL_STATE_DIR?.trim()
+  if (custom) return custom
   return path.join(os.homedir(), '.gemini', 'config', 'prompt-kontrol')
 }
 

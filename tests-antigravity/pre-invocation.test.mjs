@@ -63,7 +63,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PLUGIN_DATA: sandbox.dataDir,
+        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
         PROMPT_KONTROL_INTERNAL: '1',
       })
       assert.deepEqual(res, {})
@@ -79,7 +79,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox, { invocationNum: 1 }), {
         PATH: binDir,
-        PLUGIN_DATA: sandbox.dataDir,
+        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {})
     } finally {
@@ -92,7 +92,7 @@ describe('handlePreInvocation', () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.exit(99)` })
     try {
-      const env = { PATH: binDir, PLUGIN_DATA: sandbox.dataDir }
+      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       assert.deepEqual(await handlePreInvocation(basePayload(sandbox, { lastUserInput: '/plan' }), env), {})
       assert.deepEqual(await handlePreInvocation(basePayload(sandbox, { lastUserInput: '   ' }), env), {})
     } finally {
@@ -107,7 +107,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(
         basePayload(sandbox, { lastUserInput: 'hatayı düzelt !!' }),
-        { PATH: binDir, PLUGIN_DATA: sandbox.dataDir },
+        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
       )
       assert.equal(res.injectSteps?.length, 1)
       const msg = res.injectSteps[0].systemMessage.systemMessage
@@ -127,7 +127,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PLUGIN_DATA: sandbox.dataDir,
+        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {
         injectSteps: [
@@ -151,7 +151,7 @@ describe('handlePreInvocation', () => {
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
     })
     try {
-      const env = { PATH: binDir, PLUGIN_DATA: sandbox.dataDir }
+      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       const first = await handlePreInvocation(basePayload(sandbox), env)
       const msg = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('Kalite 30 · Etki 40'))
@@ -162,6 +162,11 @@ describe('handlePreInvocation', () => {
 
       const second = await handlePreInvocation(basePayload(sandbox), env)
       assert.deepEqual(second, {})
+
+      // Different prompt clears lastAskedText, so sending the original text again later is checked anew.
+      await handlePreInvocation(basePayload(sandbox, { lastUserInput: 'bambaşka istek' }), env)
+      const laterSame = await handlePreInvocation(basePayload(sandbox), env)
+      assert.ok((laterSame.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').includes('Hangi hata?'))
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(binDir, { recursive: true, force: true })
@@ -176,7 +181,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(
         basePayload(sandbox, { lastUserInput: `bunu düzelt ${'x'.repeat(2100)}` }),
-        { PATH: binDir, PLUGIN_DATA: sandbox.dataDir },
+        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
       )
       const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('Hangi hata?'))
@@ -187,17 +192,20 @@ describe('handlePreInvocation', () => {
     }
   })
 
-  test('hiçbir CLI yoksa prompt-kontrol-reviewer alt-ajan yedeğine yönlendirir', async () => {
+  test('hiçbir CLI yoksa prompt-kontrol-reviewer alt-ajan yedeğine toplanan bağlamla yönlendirir ve sonraki aynı promptu yutmaz', async () => {
     const sandbox = makeSandbox()
     const emptyBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-no-cli-'))
+    fs.writeFileSync(path.join(sandbox.projectDir, 'AGENTS.md'), 'KURAL: Node 22', 'utf8')
     try {
-      const res = await handlePreInvocation(basePayload(sandbox), {
-        PATH: emptyBin,
-        PLUGIN_DATA: sandbox.dataDir,
-      })
+      const env = { PATH: emptyBin, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const res = await handlePreInvocation(basePayload(sandbox), env)
       const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('prompt-kontrol-reviewer'))
       assert.ok(msg.includes('ask_question'))
+      assert.ok(msg.includes('KURAL: Node 22'))
+
+      const again = await handlePreInvocation(basePayload(sandbox), env)
+      assert.ok((again.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').includes('prompt-kontrol-reviewer'))
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(emptyBin, { recursive: true, force: true })
@@ -210,7 +218,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PLUGIN_DATA: sandbox.dataDir,
+        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {
         injectSteps: [
@@ -230,33 +238,39 @@ describe('handlePreInvocation', () => {
 })
 
 describe('CLI giriş noktaları (pre-invocation.mjs & toggle.mjs)', () => {
-  test('toggle.mjs off/on/status ve pre-invocation.mjs stdin/stdout sözleşmesi çalışır', () => {
+  test('toggle.mjs PLUGIN_DATA olmadan kapatır, hook PLUGIN_DATA ile bunu görür; symlink ile de çalışır', () => {
     const sandbox = makeSandbox()
+    const pluginDataDir = path.join(sandbox.base, 'isolated-plugin-data')
+    fs.mkdirSync(pluginDataDir, { recursive: true })
+    const symlinkPath = path.join(sandbox.base, 'pre-invocation-link.mjs')
+    fs.symlinkSync(HOOK_SCRIPT, symlinkPath)
+
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
     })
-    const env = { PATH: binDir, PLUGIN_DATA: sandbox.dataDir }
+    const skillEnv = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const hookEnv = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PLUGIN_DATA: pluginDataDir }
     try {
-      const offOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'off'], { env, encoding: 'utf8' })
+      const offOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'off'], { env: skillEnv, encoding: 'utf8' })
       assert.match(offOut, /kapatıldı/i)
 
-      const skippedRun = spawnSync(process.execPath, [HOOK_SCRIPT], {
-        env,
+      const skippedRun = spawnSync(process.execPath, [symlinkPath], {
+        env: hookEnv,
         input: JSON.stringify(basePayload(sandbox)),
         encoding: 'utf8',
       })
       assert.equal(skippedRun.status, 0)
       assert.deepEqual(JSON.parse(skippedRun.stdout), {})
 
-      const onOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'on'], { env, encoding: 'utf8' })
+      const onOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'on'], { env: skillEnv, encoding: 'utf8' })
       assert.match(onOut, /açıldı/i)
 
-      const statusOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'status'], { env, encoding: 'utf8' })
+      const statusOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'status'], { env: skillEnv, encoding: 'utf8' })
       assert.match(statusOut, /Açık/i)
       assert.match(statusOut, /agy/)
 
-      const checkedRun = spawnSync(process.execPath, [HOOK_SCRIPT], {
-        env,
+      const checkedRun = spawnSync(process.execPath, [symlinkPath], {
+        env: hookEnv,
         input: JSON.stringify(basePayload(sandbox)),
         encoding: 'utf8',
       })

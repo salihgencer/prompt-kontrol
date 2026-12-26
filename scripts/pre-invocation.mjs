@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -69,15 +70,16 @@ function buildAskInstruction(verdict, suggestion, originalPrompt) {
   return parts.join('\n\n')
 }
 
-function buildSubagentFallbackInstruction(originalPrompt, isLongPrompt) {
+function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt) {
   return [
     '[prompt-kontrol] No local reviewer CLI (agy, claude, codex, opencode) was found on PATH.',
-    'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the current conversation summary, project rules, git status, and the user prompt below.',
+    'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
     'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
     '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
     `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`Kalite <quality> · Etki <impact> (tahmin)\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
     `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
-    `User prompt:\n${originalPrompt}`,
+    context,
+    `<prompt>\n${originalPrompt}\n</prompt>`,
   ].join('\n\n')
 }
 
@@ -91,30 +93,39 @@ export async function handlePreInvocation(payload, env = process.env) {
   const trimmed = rawInput.trim()
   if (!trimmed || trimmed.startsWith('/')) return {}
 
+  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
+  const hadPreviousAsk = Boolean(turnState.lastAskedText)
+
   const { text, bypass } = stripBypass(rawInput)
   if (bypass) {
+    if (hadPreviousAsk) {
+      writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
+    }
     return hiddenInstruction(
       `[prompt-kontrol] The user ended their prompt with \`!!\` to skip prompt checking. Ignore the trailing \`!!\` marker and execute this prompt directly:\n${text}`,
     )
   }
 
-  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
   if (turnState.lastAskedText === trimmed) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
     return {}
+  }
+
+  if (hadPreviousAsk) {
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
   }
 
   const context = await collectContext({
     transcriptPath: payload.transcriptPath,
     cwd: payload.cwd,
     workspacePaths: payload.workspacePaths,
+    currentPrompt: text,
   })
 
   const result = await reviewWithProviders({ context, prompt: text, env })
 
   if (result.status === 'no_cli') {
-    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: trimmed })
-    return hiddenInstruction(buildSubagentFallbackInstruction(text, isLong(text)))
+    return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text)))
   }
 
   if (result.status === 'failed') {
@@ -150,9 +161,16 @@ async function main() {
   }
 }
 
-const isMain =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+function isMainModule() {
+  if (!process.argv[1]) return false
+  const selfPath = fileURLToPath(import.meta.url)
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(selfPath)
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(selfPath)
+  }
+}
 
-if (isMain) {
+if (isMainModule()) {
   await main()
 }

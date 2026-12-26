@@ -42,6 +42,7 @@ function extractText(value) {
   }
   if (value && typeof value === 'object') {
     if (typeof value.text === 'string') return value.text
+    if (value.parts !== undefined) return extractText(value.parts)
     if (value.content !== undefined) return extractText(value.content)
   }
   return ''
@@ -56,24 +57,24 @@ function normalizeRole(rawRole) {
 function parseTranscriptRow(entry) {
   if (!entry || typeof entry !== 'object') return null
 
-  if (typeof entry.userMessage === 'string') {
+  if (typeof entry.userMessage === 'string' && entry.userMessage.trim() !== '') {
     return { role: 'user', text: entry.userMessage }
   }
-  if (typeof entry.assistantMessage === 'string') {
+  if (typeof entry.assistantMessage === 'string' && entry.assistantMessage.trim() !== '') {
     return { role: 'assistant', text: entry.assistantMessage }
   }
 
   const directRole = normalizeRole(entry.role)
   if (directRole !== null) {
-    const text = extractText(entry.text ?? entry.content)
-    return text ? { role: directRole, text } : null
+    const text = extractText(entry.text ?? entry.parts ?? entry.content)
+    return text.trim() ? { role: directRole, text } : null
   }
 
   if (entry.message && typeof entry.message === 'object') {
     const nestedRole = normalizeRole(entry.message.role ?? entry.type)
     if (nestedRole !== null) {
-      const text = extractText(entry.message.text ?? entry.message.content)
-      return text ? { role: nestedRole, text } : null
+      const text = extractText(entry.message.text ?? entry.message.parts ?? entry.message.content)
+      return text.trim() ? { role: nestedRole, text } : null
     }
   }
 
@@ -122,11 +123,20 @@ export function packConversation(firstRequest, messages) {
     : `${opening}${kept.join('\n')}`
 }
 
-async function readTranscript(transcriptPath) {
+async function readTranscript(transcriptPath, currentPrompt) {
   if (!transcriptPath) return { firstRequest: undefined, recent: [] }
   try {
     const raw = await fs.readFile(transcriptPath, 'utf8')
     const all = parseTranscript(raw)
+    if (
+      typeof currentPrompt === 'string' &&
+      currentPrompt.trim() !== '' &&
+      all.length > 0 &&
+      all[all.length - 1].role === 'user' &&
+      all[all.length - 1].text.trim() === currentPrompt.trim()
+    ) {
+      all.pop()
+    }
     const opening = all.find(row => row.role === 'user' && row.text.trim() !== '' && isTyped(row))
     const firstRequest = opening ? shorten(opening.text.trim(), MAX_MESSAGE) : undefined
     return { firstRequest, recent: all.slice(-RECENT) }
@@ -164,10 +174,10 @@ export async function readGitStatus(root) {
   })
 }
 
-export async function collectContext({ transcriptPath, cwd, workspacePaths } = {}) {
+export async function collectContext({ transcriptPath, cwd, workspacePaths, currentPrompt } = {}) {
   const root = cwd || workspacePaths?.[0] || ''
   const [transcript, rules, git] = await Promise.all([
-    readTranscript(transcriptPath),
+    readTranscript(transcriptPath, currentPrompt),
     readProjectRules(root),
     readGitStatus(root),
   ])
