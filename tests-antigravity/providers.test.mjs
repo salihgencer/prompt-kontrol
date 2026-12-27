@@ -30,9 +30,9 @@ function makeFakeBinDir(bins) {
 }
 
 describe('detectProviders & findExecutable', () => {
-  test('PROVIDER_ORDER doğru sıradadır ve kurulu CLI listesini döner', () => {
-    assert.deepEqual(PROVIDER_ORDER, ['agy', 'claude', 'codex', 'opencode'])
-    const dir = makeFakeBinDir({ codex: '', agy: '' })
+  test('PROVIDER_ORDER claude -> agy -> codex sırasındadır ve opencode içermez', () => {
+    assert.deepEqual(PROVIDER_ORDER, ['claude', 'agy', 'codex'])
+    const dir = makeFakeBinDir({ codex: '', agy: '', opencode: '' })
     try {
       const env = { PATH: dir }
       assert.deepEqual(detectProviders(env), ['agy', 'codex'])
@@ -42,21 +42,52 @@ describe('detectProviders & findExecutable', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test('macOS/Linux GUI dar PATH durumunda HOME altındaki standart dizinlerden claude ve agy yi bulur', () => {
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-home-'))
+    const emptyPath = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-empty-path-'))
+    try {
+      const localBin = path.join(fakeHome, '.local', 'bin')
+      const agyBin = path.join(fakeHome, '.antigravity', 'bin')
+      fs.mkdirSync(localBin, { recursive: true })
+      fs.mkdirSync(agyBin, { recursive: true })
+      const claudeFile = path.join(localBin, 'claude')
+      const agyFile = path.join(agyBin, 'agy')
+      fs.writeFileSync(claudeFile, '#!/bin/sh\n', { mode: 0o755 })
+      fs.writeFileSync(agyFile, '#!/bin/sh\n', { mode: 0o755 })
+
+      const env = { PATH: emptyPath, HOME: fakeHome, PROMPT_KONTROL_NO_SYSTEM_PATHS: '1' }
+      assert.equal(findExecutable('claude', env), claudeFile)
+      assert.equal(findExecutable('agy', env), agyFile)
+      assert.deepEqual(detectProviders(env), ['claude', 'agy'])
+    } finally {
+      fs.rmSync(fakeHome, { recursive: true, force: true })
+      fs.rmSync(emptyPath, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('reviewWithProviders', () => {
-  test('agy varsa öncelikli olarak --model gemini-helium-low ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
+  test('claude varsa öncelikli olarak --model claude-opus-5-6 ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
     const capture = path.join(os.tmpdir(), `pk-cap-${Date.now()}.json`)
     const dir = makeFakeBinDir({
-      agy: `
+      claude: `
         const fs = require('node:fs')
-        fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({
-          argv: process.argv.slice(2),
-          internal: process.env.PROMPT_KONTROL_INTERNAL,
-        }))
-        process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
+        let buf = ''
+        process.stdin.setEncoding('utf8')
+        process.stdin.on('data', c => buf += c)
+        process.stdin.on('end', () => {
+          fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify({
+            argv: process.argv.slice(2),
+            stdin: buf,
+            internal: process.env.PROMPT_KONTROL_INTERNAL,
+            cwd: process.cwd(),
+            pathIncludesNode: (process.env.PATH || '').includes(${JSON.stringify(path.dirname(process.execPath))}),
+          }))
+          process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
+        })
       `,
-      claude: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
     })
     try {
       const res = await reviewWithProviders({
@@ -65,49 +96,51 @@ describe('reviewWithProviders', () => {
         env: { PATH: dir },
       })
       assert.equal(res.status, 'ok')
-      assert.equal(res.provider, 'agy')
+      assert.equal(res.provider, 'claude')
       assert.deepEqual(res.verdict, CLEAR)
 
       const logged = JSON.parse(fs.readFileSync(capture, 'utf8'))
       assert.equal(logged.internal, '1')
-      assert.equal(logged.argv[0], '-p')
-      assert.ok(logged.argv[1].includes('testleri çalıştır'))
-      assert.equal(logged.argv[2], '--model')
-      assert.equal(logged.argv[3], 'gemini-helium-low')
+      assert.equal(logged.pathIncludesNode, true)
+      assert.equal(fs.realpathSync(logged.cwd), fs.realpathSync(os.tmpdir()))
+      assert.ok(logged.stdin.includes('testleri çalıştır'))
+      const modelIdx = logged.argv.indexOf('--model')
+      assert.equal(logged.argv[modelIdx + 1], 'claude-opus-5-6')
+      assert.ok(logged.argv.includes('--no-session-persistence'))
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
       fs.rmSync(capture, { force: true })
     }
   })
 
-  test('agy yoksa claude -> codex -> opencode sırasıyla yedeklenir', async () => {
-    // 1) only claude (reads stdin)
-    const dirClaude = makeFakeBinDir({
-      claude: `
-        let buf = ''
-        process.stdin.setEncoding('utf8')
-        process.stdin.on('data', c => buf += c)
-        process.stdin.on('end', () => {
-          if (!buf.includes('hatayı düzelt')) process.exit(2)
-          if (!process.argv.includes('--no-session-persistence')) process.exit(3)
-          process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
-        })
+  test('claude yoksa agy (--model gemini-4-neon-high) -> codex sırasıyla yedeklenir', async () => {
+    const capture = path.join(os.tmpdir(), `pk-agy-${Date.now()}.json`)
+    const dirAgy = makeFakeBinDir({
+      agy: `
+        const fs = require('node:fs')
+        fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)))
+        process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
       `,
     })
     try {
       const res = await reviewWithProviders({
         context: '<conversation>\n</conversation>',
         prompt: 'hatayı düzelt',
-        env: { PATH: dirClaude },
+        env: { PATH: dirAgy },
       })
       assert.equal(res.status, 'ok')
-      assert.equal(res.provider, 'claude')
+      assert.equal(res.provider, 'agy')
       assert.deepEqual(res.verdict, OPEN)
+      const argv = JSON.parse(fs.readFileSync(capture, 'utf8'))
+      assert.equal(argv[0], '-p')
+      assert.ok(argv[1].includes('hatayı düzelt'))
+      assert.equal(argv[2], '--model')
+      assert.equal(argv[3], 'gemini-4-neon-high')
     } finally {
-      fs.rmSync(dirClaude, { recursive: true, force: true })
+      fs.rmSync(dirAgy, { recursive: true, force: true })
+      fs.rmSync(capture, { force: true })
     }
 
-    // 2) only codex (reads stdin with '-')
     const dirCodex = makeFakeBinDir({
       codex: `
         let buf = ''
@@ -132,36 +165,18 @@ describe('reviewWithProviders', () => {
     } finally {
       fs.rmSync(dirCodex, { recursive: true, force: true })
     }
-
-    // 3) only opencode
-    const dirOpencode = makeFakeBinDir({
-      opencode: `
-        if (process.argv[2] !== 'run') process.exit(2)
-        if (!process.argv.at(-1).includes('hatayı düzelt')) process.exit(3)
-        process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
-      `,
-    })
-    try {
-      const res = await reviewWithProviders({
-        context: '<conversation>\n</conversation>',
-        prompt: 'hatayı düzelt',
-        env: { PATH: dirOpencode },
-      })
-      assert.equal(res.status, 'ok')
-      assert.equal(res.provider, 'opencode')
-      assert.deepEqual(res.verdict, OPEN)
-    } finally {
-      fs.rmSync(dirOpencode, { recursive: true, force: true })
-    }
   })
 
-  test('agy hata veya bozuk JSON döndürürse claude yedeğine düşer', async () => {
+  test('claude hata veya bozuk JSON döndürürse agy (gemini-4-neon-high) yedeğine düşer', async () => {
     const dir = makeFakeBinDir({
-      agy: `process.stdout.write('Üzgünüm, JSON üretemedim')`,
       claude: `
         process.stdin.resume()
-        process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))}))
+        process.stdin.on('end', () => {
+          process.stderr.write('model unavailable')
+          process.exit(1)
+        })
       `,
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
     })
     try {
       const res = await reviewWithProviders({
@@ -170,27 +185,30 @@ describe('reviewWithProviders', () => {
         env: { PATH: dir },
       })
       assert.equal(res.status, 'ok')
-      assert.equal(res.provider, 'claude')
+      assert.equal(res.provider, 'agy')
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  test('hiçbir CLI kurulu değilse no_cli döner', async () => {
-    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-empty-bin-'))
+  test('hiçbir CLI kurulu değilse (yalnızca opencode varsa bile) no_cli döner', async () => {
+    const dir = makeFakeBinDir({
+      opencode: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+    })
     try {
       const res = await reviewWithProviders({
         context: '<conversation>\n</conversation>',
         prompt: 'selam',
-        env: { PATH: emptyDir },
+        env: { PATH: dir },
       })
-      assert.deepEqual(res, { status: 'no_cli', tried: [] })
+      assert.equal(res.status, 'no_cli')
+      assert.deepEqual(res.tried, [])
     } finally {
-      fs.rmSync(emptyDir, { recursive: true, force: true })
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 
-  test('zaman aşımında takılan CLI sonlandırılır ve failed döner', async () => {
+  test('zaman aşımında takılan CLI sonlandırılır ve failed + hata detayı döner', async () => {
     const dir = makeFakeBinDir({
       agy: `setTimeout(() => {}, 30000)`,
     })
@@ -203,7 +221,9 @@ describe('reviewWithProviders', () => {
         env: { PATH: dir },
       })
       const elapsed = Date.now() - start
-      assert.deepEqual(res, { status: 'failed', tried: ['agy'] })
+      assert.equal(res.status, 'failed')
+      assert.deepEqual(res.tried, ['agy'])
+      assert.ok(Array.isArray(res.errors) && res.errors[0].includes('timeout'))
       assert.ok(elapsed < 2000, `Expected quick timeout, got ${elapsed}ms`)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
@@ -234,32 +254,27 @@ describe('reviewWithProviders', () => {
     }
   })
 
-  test('PROMPT_KONTROL_PROVIDER ve PROMPT_KONTROL_AGY_MODEL ortam değişkenleri çalışır', async () => {
+  test('PROMPT_KONTROL_PROVIDER ve model ortam değişkenleri çalışır', async () => {
     const dir = makeFakeBinDir({
       agy: `
         const modelIdx = process.argv.indexOf('--model')
-        if (process.argv[modelIdx + 1] !== 'gemini-helium-medium') process.exit(9)
+        if (process.argv[modelIdx + 1] !== 'gemini-helium-low') process.exit(9)
         process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
       `,
-      opencode: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+      claude: `
+        process.stdin.resume()
+        process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))}))
+      `,
     })
     try {
       const res1 = await reviewWithProviders({
         context: '<conversation>\n</conversation>',
         prompt: 'test',
-        env: { PATH: dir, PROMPT_KONTROL_AGY_MODEL: 'gemini-helium-medium' },
+        env: { PATH: dir, PROMPT_KONTROL_PROVIDER: 'agy', PROMPT_KONTROL_AGY_MODEL: 'gemini-helium-low' },
       })
       assert.equal(res1.status, 'ok')
       assert.equal(res1.provider, 'agy')
-
-      const res2 = await reviewWithProviders({
-        context: '<conversation>\n</conversation>',
-        prompt: 'test',
-        env: { PATH: dir, PROMPT_KONTROL_PROVIDER: 'opencode' },
-      })
-      assert.equal(res2.status, 'ok')
-      assert.equal(res2.provider, 'opencode')
-      assert.deepEqual(res2.verdict, OPEN)
+      assert.deepEqual(res1.verdict, CLEAR)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
@@ -282,7 +297,8 @@ describe('reviewWithProviders', () => {
         timeoutMs: 250,
         env: { PATH: dir },
       })
-      assert.deepEqual(res, { status: 'failed', tried: ['agy'] })
+      assert.equal(res.status, 'failed')
+      assert.deepEqual(res.tried, ['agy'])
       const pid = Number(fs.readFileSync(pidFile, 'utf8'))
       let alive = true
       try {
@@ -297,13 +313,10 @@ describe('reviewWithProviders', () => {
     }
   })
 
-  test('birincil CLI takılırsa kalan bütçe ile sıradaki CLI yedeğine geçilir', async () => {
+  test('birincil CLI (claude) takılırsa kalan bütçe ile agy yedeğine geçilir', async () => {
     const dir = makeFakeBinDir({
-      agy: `setTimeout(() => {}, 30000)`,
-      claude: `
-        process.stdin.resume()
-        process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))}))
-      `,
+      claude: `setTimeout(() => {}, 30000)`,
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
     })
     try {
       const res = await reviewWithProviders({
@@ -313,7 +326,7 @@ describe('reviewWithProviders', () => {
         env: { PATH: dir },
       })
       assert.equal(res.status, 'ok')
-      assert.equal(res.provider, 'claude')
+      assert.equal(res.provider, 'agy')
       assert.deepEqual(res.verdict, CLEAR)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })

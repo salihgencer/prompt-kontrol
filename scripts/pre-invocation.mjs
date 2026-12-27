@@ -7,7 +7,19 @@ import { collectContext } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
-import { isControlOff, readTurnState, writeTurnState } from './lib/state.mjs'
+import { isControlOff, readTurnState, resolveStateDir, writeTurnState } from './lib/state.mjs'
+
+function writeLastError(errors, env) {
+  if (!Array.isArray(errors) || errors.length === 0) return
+  try {
+    const dir = resolveStateDir(env)
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const line = `${new Date().toISOString()} | ${errors.join(' ; ')}\n`
+    fs.writeFileSync(path.join(dir, 'last-error.log'), line, { encoding: 'utf8', mode: 0o600 })
+  } catch {
+    // Fail open.
+  }
+}
 
 function userBadge(markdown) {
   return {
@@ -73,7 +85,7 @@ function buildAskInstruction(verdict, suggestion, originalPrompt) {
 
 function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt) {
   return [
-    '[prompt-kontrol] No local reviewer CLI (agy, claude, codex, opencode) was found on PATH.',
+    '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
     'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
     'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
     '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
@@ -185,6 +197,7 @@ export async function handlePreInvocation(payload, env = process.env) {
   }
 
   if (result.status === 'failed') {
+    writeLastError(result.errors, env)
     const reviewId = await recordReview(
       {
         conversationId: payload.conversationId,
@@ -203,6 +216,12 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewPrompt: text,
     })
     return userBadge('Prompt kontrol edilemedi, olduğu gibi gitti')
+  }
+
+  try {
+    fs.rmSync(path.join(resolveStateDir(env), 'last-error.log'), { force: true })
+  } catch {
+    // Ignore cleanup errors.
   }
 
   const { verdict, provider } = result

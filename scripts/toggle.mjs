@@ -1,7 +1,10 @@
 #!/usr/bin/env node
+import fs from 'node:fs'
+import path from 'node:path'
+
 import { getStatsSummary } from './lib/db.mjs'
 import { PROVIDER_ORDER, detectProviders } from './lib/providers.mjs'
-import { isControlOff, setControlOff } from './lib/state.mjs'
+import { isControlOff, resolveStateDir, setControlOff } from './lib/state.mjs'
 
 const action = (process.argv[2] || 'toggle').trim().toLowerCase()
 const providers = detectProviders(process.env)
@@ -16,6 +19,15 @@ if (action === 'status' || action === 'durum') {
   console.log(`Durum: ${off ? 'Kapalı' : 'Açık'}`)
   console.log(providerLine)
   console.log(`Geçmiş: ${stats.total} kayıt · ${stats.learnings} öğrenilmiş kural (${stats.backend})`)
+  try {
+    const errFile = path.join(resolveStateDir(process.env), 'last-error.log')
+    if (fs.existsSync(errFile)) {
+      const lastErr = fs.readFileSync(errFile, 'utf8').trim()
+      if (lastErr) console.log(`Son hata: ${lastErr}`)
+    }
+  } catch {
+    // Ignore unreadable error log.
+  }
 } else if (action === 'on' || action === 'ac' || action === 'aç') {
   setControlOff(false, process.env)
   console.log('Prompt kontrolü açıldı.')
