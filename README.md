@@ -47,3 +47,48 @@ claude --plugin-dir .
 Denetçinin talimatı `hooks/reviewer.ts` dosyasındaki `RULES` bölümündedir.
 
 Kaldırmak için: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
+
+## Antigravity
+
+Aynı repo yerel ve uzak Antigravity ortamları için de doğrudan eklenti olarak kurulabilir (`.antigravity-plugin/plugin.json` + `hooks.json`). Ek API anahtarı veya `npm install` gerektirmez; mevcut aboneliğinle çalışır.
+
+### Kurulum
+
+```bash
+agy plugin validate --strict .
+agy plugin install .
+```
+
+GitHub üzerinden kurmak için:
+
+```bash
+agy plugin install https://github.com/salihgencer/prompt-kontrol
+```
+
+### Nasıl çalışır?
+
+`PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, `GEMINI.md` / `AGENTS.md` / `CLAUDE.md`, `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 10 saniye bütçe):
+
+1. **`agy`** — `agy -p --model gemini-helium-low` (Antigravity aboneliğinden Gemini Helium)
+2. **`claude`** — `claude -p --model sonnet --no-session-persistence`
+3. **`codex`** — `codex exec --ephemeral -s read-only -`
+4. **`opencode`** — `opencode run`
+5. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
+
+- **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
+- **Açık karar varsa:** Ajan işe başlamadan Antigravity'nin native `ask_question` penceresini açıp puanı, açık noktaları ve `[tahmin]` içeren öneriyi sunar.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (veya `durum`, `aç`, `kapat`) ile tüm oturumlar için açılıp kapatılır.
+
+### İsteğe bağlı ortam değişkenleri
+
+- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`agy`, `claude`, `codex`, `opencode`).
+- `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-helium-low` modelini değiştir.
+- `PROMPT_KONTROL_CLAUDE_MODEL` / `PROMPT_KONTROL_CODEX_MODEL` / `PROMPT_KONTROL_OPENCODE_MODEL`: Yedek CLI modellerini özelleştir.
+- `PROMPT_KONTROL_TIMEOUT_MS`: Toplam zaman aşımı (varsayılan `10000`).
+
+### Antigravity testleri
+
+```bash
+node --test tests-antigravity/*.test.mjs
+```
+

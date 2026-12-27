@@ -1,0 +1,17 @@
+{
+  "name": "prompt-kontrol",
+  "displayName": "Prompt Kontrol",
+  "version": "0.1.1",
+  "description": "Yazdığın promptu göndermeden önce sohbet ve proje bağlamıyla kontrol eder, puanlar ve açık karar kaldıysa daha iyi bir hali önerir.",
+  "author": {
+    "name": "Salih"
+  },
+  "repository": "https://github.com/salihgencer/prompt-kontrol",
+  "keywords": [
+    "prompt",
+    "review",
+    "quality",
+    "hooks",
+    "antigravity"
+  ]
+}
