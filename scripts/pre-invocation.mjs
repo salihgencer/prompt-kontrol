@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { collectContext } from './lib/context.mjs'
+import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import { isControlOff, readTurnState, writeTurnState } from './lib/state.mjs'
@@ -87,20 +88,52 @@ export async function handlePreInvocation(payload, env = process.env) {
   if (env?.PROMPT_KONTROL_INTERNAL === '1') return {}
   if (!payload || typeof payload !== 'object') return {}
   if (typeof payload.invocationNum === 'number' && payload.invocationNum !== 0) return {}
-  if (isControlOff(env)) return {}
+
+  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
+  const clearStaleReview = () => {
+    if (turnState.lastReviewId) {
+      writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+        lastReviewId: null,
+        lastReviewStatus: null,
+        lastReviewPrompt: null,
+      })
+    }
+  }
+
+  if (isControlOff(env)) {
+    clearStaleReview()
+    return {}
+  }
 
   const rawInput = typeof payload.lastUserInput === 'string' ? payload.lastUserInput : ''
   const trimmed = rawInput.trim()
-  if (!trimmed || trimmed.startsWith('/')) return {}
+  if (!trimmed || trimmed.startsWith('/')) {
+    clearStaleReview()
+    return {}
+  }
 
-  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
+  const project = payload.cwd || payload.workspacePaths?.[0] || ''
   const hadPreviousAsk = Boolean(turnState.lastAskedText)
 
   const { text, bypass } = stripBypass(rawInput)
   if (bypass) {
-    if (hadPreviousAsk) {
-      writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
-    }
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider: 'bypass',
+        status: 'bypass',
+        prompt: text,
+        outcome: 'bypass',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastAskedText: null,
+      lastReviewId: reviewId,
+      lastReviewStatus: 'bypass',
+      lastReviewPrompt: text,
+    })
     return hiddenInstruction(
       `[prompt-kontrol] The user ended their prompt with \`!!\` to skip prompt checking. Ignore the trailing \`!!\` marker and execute this prompt directly:\n${text}`,
     )
@@ -115,30 +148,114 @@ export async function handlePreInvocation(payload, env = process.env) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
   }
 
-  const context = await collectContext({
-    transcriptPath: payload.transcriptPath,
-    cwd: payload.cwd,
-    workspacePaths: payload.workspacePaths,
-    currentPrompt: text,
-  })
+  const startedAt = Date.now()
+  const [baseContext, historyHints] = await Promise.all([
+    collectContext({
+      transcriptPath: payload.transcriptPath,
+      cwd: payload.cwd,
+      workspacePaths: payload.workspacePaths,
+      currentPrompt: text,
+    }),
+    buildHistoryHints(project, env),
+  ])
+  const context = historyHints ? `${baseContext}\n${historyHints}` : baseContext
 
   const result = await reviewWithProviders({ context, prompt: text, env })
+  const latencyMs = Date.now() - startedAt
 
   if (result.status === 'no_cli') {
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider: 'subagent',
+        status: 'no_cli',
+        prompt: text,
+        latencyMs,
+        outcome: 'unknown',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastReviewId: reviewId,
+      lastReviewStatus: 'no_cli',
+      lastReviewPrompt: text,
+    })
     return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text)))
   }
 
   if (result.status === 'failed') {
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider: result.tried[result.tried.length - 1] ?? 'none',
+        status: 'failed',
+        prompt: text,
+        latencyMs,
+        outcome: 'unknown',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastReviewId: reviewId,
+      lastReviewStatus: 'failed',
+      lastReviewPrompt: text,
+    })
     return userBadge('Prompt kontrol edilemedi, olduğu gibi gitti')
   }
 
-  const { verdict } = result
+  const { verdict, provider } = result
   if (verdict.open.length === 0) {
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider,
+        status: 'clear',
+        prompt: text,
+        quality: verdict.quality,
+        impact: verdict.impact,
+        open: [],
+        suggestion: '',
+        hasGuesses: false,
+        latencyMs,
+        outcome: 'clear',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastReviewId: reviewId,
+      lastReviewStatus: 'clear',
+      lastReviewPrompt: text,
+    })
     return userBadge(`Kalite ${verdict.quality} · Etki ${verdict.impact}`)
   }
 
-  writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: trimmed })
   const suggestion = isLong(text) ? '' : verdict.suggestion
+  const reviewId = await recordReview(
+    {
+      conversationId: payload.conversationId,
+      project,
+      provider,
+      status: 'open',
+      prompt: text,
+      quality: verdict.quality,
+      impact: verdict.impact,
+      open: verdict.open,
+      suggestion,
+      hasGuesses: guesses(suggestion).length > 0,
+      latencyMs,
+      outcome: 'unknown',
+    },
+    env,
+  )
+  writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+    lastAskedText: trimmed,
+    lastReviewId: reviewId,
+    lastReviewStatus: 'open',
+    lastReviewPrompt: text,
+  })
   return hiddenInstruction(buildAskInstruction(verdict, suggestion, text))
 }
 

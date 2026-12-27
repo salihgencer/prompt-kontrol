@@ -12,7 +12,7 @@ const GIT_TIMEOUT_MS = 2_000
 const RULE_FILES = ['GEMINI.md', 'AGENTS.md', 'CLAUDE.md']
 
 /** Rows the engine or a skill wrote under the user's role, not the person. */
-function isTyped(row) {
+export function isTyped(row) {
   return !/^\s*(<|Base directory for this skill:)/.test(row.text)
 }
 

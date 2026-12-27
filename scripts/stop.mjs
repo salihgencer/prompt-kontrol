@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { isTyped, parseTranscript } from './lib/context.mjs'
+import { updateReviewOutcome } from './lib/db.mjs'
+import { readTurnState, writeTurnState } from './lib/state.mjs'
+
+function inferOutcomeFromUserReply(replyText) {
+  const normalized = replyText.trim().toLocaleLowerCase('tr-TR')
+  if (!normalized) return null
+  if (normalized.includes('öneriyi uygula')) return 'accepted'
+  if (normalized.includes('benimkini olduğu gibi uygula') || normalized.includes('benimkini gönder')) {
+    return 'original'
+  }
+  if (normalized.includes('vazgeç') || normalized.includes('düzenleyip yeniden')) {
+    return 'skipped'
+  }
+  return 'custom'
+}
+
+export async function handleStop(payload, env = process.env) {
+  if (env?.PROMPT_KONTROL_INTERNAL === '1') return {}
+  if (!payload || typeof payload !== 'object') return {}
+
+  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
+  const reviewId = turnState.lastReviewId
+  if (!Number.isInteger(reviewId) || reviewId <= 0) return {}
+
+  // Clear immediately so subsequent Stop events never overwrite this review.
+  writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+    lastReviewId: null,
+    lastReviewStatus: null,
+    lastReviewPrompt: null,
+  })
+
+  if (!payload.transcriptPath) return {}
+
+  let rows = []
+  try {
+    const raw = await fsp.readFile(payload.transcriptPath, 'utf8')
+    rows = parseTranscript(raw)
+  } catch {
+    return {}
+  }
+
+  if (rows.length === 0) return {}
+
+  const tail = rows.slice(-12)
+  const lastAssistant = [...tail].reverse().find(r => r.role === 'assistant')
+  const assistantReply = lastAssistant?.text?.trim() || undefined
+
+  let outcome
+  let userResponse
+
+  if (turnState.lastReviewStatus === 'open') {
+    const originalTrimmed = (turnState.lastReviewPrompt || '').trim()
+    const typedUsers = tail.filter(r => r.role === 'user' && r.text.trim() !== '' && isTyped(r))
+    let followUpUser
+    if (originalTrimmed) {
+      let anchorIdx = -1
+      for (let i = typedUsers.length - 1; i >= 0; i--) {
+        if (typedUsers[i].text.trim() === originalTrimmed) {
+          anchorIdx = i
+          break
+        }
+      }
+      if (anchorIdx !== -1 && anchorIdx < typedUsers.length - 1) {
+        followUpUser = typedUsers[typedUsers.length - 1]
+      }
+    }
+
+    if (followUpUser) {
+      userResponse = followUpUser.text.trim()
+      outcome = inferOutcomeFromUserReply(userResponse) ?? 'custom'
+    } else if (assistantReply) {
+      outcome = 'completed'
+    }
+  }
+
+  if (outcome || userResponse || assistantReply) {
+    await updateReviewOutcome(reviewId, { outcome, userResponse, assistantReply }, env)
+  }
+
+  return {}
+}
+
+async function readStdin() {
+  const chunks = []
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+async function main() {
+  try {
+    const raw = await readStdin()
+    const payload = raw.trim() ? JSON.parse(raw) : {}
+    const output = await handleStop(payload, process.env)
+    process.stdout.write(JSON.stringify(output ?? {}))
+  } catch {
+    process.stdout.write('{}')
+  }
+}
+
+function isMainModule() {
+  if (!process.argv[1]) return false
+  const selfPath = fileURLToPath(import.meta.url)
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(selfPath)
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(selfPath)
+  }
+}
+
+if (isMainModule()) {
+  await main()
+}

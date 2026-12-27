@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { getStatsSummary } from './lib/db.mjs'
 import { PROVIDER_ORDER, detectProviders } from './lib/providers.mjs'
 import { isControlOff, setControlOff } from './lib/state.mjs'
 
@@ -11,8 +12,10 @@ const providerLine =
 
 if (action === 'status' || action === 'durum') {
   const off = isControlOff(process.env)
+  const stats = await getStatsSummary(process.env)
   console.log(`Durum: ${off ? 'Kapalı' : 'Açık'}`)
   console.log(providerLine)
+  console.log(`Geçmiş: ${stats.total} kayıt · ${stats.learnings} öğrenilmiş kural (${stats.backend})`)
 } else if (action === 'on' || action === 'ac' || action === 'aç') {
   setControlOff(false, process.env)
   console.log('Prompt kontrolü açıldı.')

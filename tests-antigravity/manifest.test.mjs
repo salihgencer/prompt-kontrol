@@ -29,15 +29,22 @@ describe('Antigravity plugin manifest & components', () => {
     assert.ok(typeof manifest.description === 'string' && manifest.description.length > 0)
   })
 
-  test('hooks.json geçerli PreInvocation hook tanımı içerir ve script mevcuttur', () => {
+  test('hooks.json geçerli PreInvocation ve Stop hook tanımlarını içerir ve scriptler mevcuttur', () => {
     const hooks = JSON.parse(readText('hooks.json'))
     const entry = hooks['prompt-kontrol']
     assert.ok(entry && Array.isArray(entry.PreInvocation))
-    const handler = entry.PreInvocation[0]
-    assert.equal(handler.type, 'command')
-    assert.equal(handler.command, 'node ./scripts/pre-invocation.mjs')
-    assert.equal(handler.timeout, 15)
+    const pre = entry.PreInvocation[0]
+    assert.equal(pre.type, 'command')
+    assert.equal(pre.command, 'node --no-warnings ./scripts/pre-invocation.mjs')
+    assert.equal(pre.timeout, 15)
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'pre-invocation.mjs')))
+
+    assert.ok(Array.isArray(entry.Stop))
+    const stop = entry.Stop[0]
+    assert.equal(stop.type, 'command')
+    assert.equal(stop.command, 'node --no-warnings ./scripts/stop.mjs')
+    assert.equal(stop.timeout, 5)
+    assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'stop.mjs')))
   })
 
   test('agents/prompt-kontrol-reviewer.md doğru frontmatter ve JSON şeması içerir', () => {
@@ -50,12 +57,16 @@ describe('Antigravity plugin manifest & components', () => {
     assert.ok(body.includes('Reply in the language of the prompt with JSON only'))
   })
 
-  test('skills/prompt-kontrol/SKILL.md doğru frontmatter ve toggle referansı içerir', () => {
+  test('skills/prompt-kontrol/SKILL.md doğru frontmatter ile toggle ve rapor komutlarını içerir', () => {
     const body = readText('skills/prompt-kontrol/SKILL.md')
     const fm = parseFrontmatter(body)
     assert.equal(fm.name, 'prompt-kontrol')
     assert.ok(typeof fm.description === 'string' && fm.description.length > 0)
     assert.ok(body.includes('toggle.mjs'))
+    assert.ok(body.includes('report.mjs'))
+    assert.ok(body.includes('rapor'))
+    assert.ok(body.includes('ogren'))
+    assert.ok(body.includes('temizle'))
   })
 
   test('rules/AGENTS.md ask_question ve prompt-kontrol-reviewer yönergelerini içerir', () => {

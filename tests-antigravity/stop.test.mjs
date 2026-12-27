@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { getReport, upsertLearning } from '../scripts/lib/db.mjs'
+import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
+import { handleStop } from '../scripts/stop.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const STOP_SCRIPT = path.join(ROOT, 'scripts', 'stop.mjs')
+
+const CLEAR = { open: [], quality: 88, impact: 91, suggestion: '' }
+const OPEN = {
+  open: ['Hangi hata?'],
+  quality: 35,
+  impact: 45,
+  suggestion: 'Login ekranında [boş ekran hatasını] düzelt.',
+}
+
+function makeFakeBinDir(bins) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-stop-bin-'))
+  for (const [name, jsBody] of Object.entries(bins)) {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, `#!${process.execPath}\n${jsBody}\n`, { mode: 0o755 })
+  }
+  return dir
+}
+
+function makeSandbox() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-stop-sandbox-'))
+  const dataDir = path.join(base, 'state')
+  const artifactDir = path.join(base, 'artifacts')
+  const projectDir = path.join(base, 'project')
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.mkdirSync(artifactDir, { recursive: true })
+  fs.mkdirSync(projectDir, { recursive: true })
+  return { base, dataDir, artifactDir, projectDir }
+}
+
+describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', () => {
+  test('PreInvocation geçmiş ipuçlarını denetçiye iletir, kaydı DB ye yazar ve Stop asistan cevabıyla günceller', async () => {
+    const sandbox = makeSandbox()
+    const captured = path.join(sandbox.base, 'prompt.txt')
+    const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
+    const binDir = makeFakeBinDir({
+      agy: `
+        const fs = require('node:fs')
+        fs.writeFileSync(${JSON.stringify(captured)}, process.argv[3] || '')
+        process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
+      `,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+
+    try {
+      await upsertLearning(
+        { scope: sandbox.projectDir, kind: 'preference', note: 'Her zaman npm test ile doğrula' },
+        env,
+      )
+
+      const prePayload = {
+        conversationId: 'conv-stop-1',
+        workspacePaths: [sandbox.projectDir],
+        transcriptPath: transcript,
+        artifactDirectoryPath: sandbox.artifactDir,
+        lastUserInput: 'login hatasını düzelt',
+        cwd: sandbox.projectDir,
+        invocationNum: 0,
+      }
+      await handlePreInvocation(prePayload, env)
+
+      const sentToReviewer = fs.readFileSync(captured, 'utf8')
+      assert.ok(sentToReviewer.includes('<history_hints>'))
+      assert.ok(sentToReviewer.includes('Her zaman npm test ile doğrula'))
+
+      // Simulate user accepting the suggestion and assistant finishing the turn
+      fs.writeFileSync(
+        transcript,
+        [
+          JSON.stringify({ role: 'user', text: 'login hatasını düzelt' }),
+          JSON.stringify({ role: 'user', text: 'Öneriyi uygula' }),
+          JSON.stringify({ role: 'assistant', text: 'Boş ekran hatası düzeltildi, npm test geçti.' }),
+        ].join('\n'),
+        'utf8',
+      )
+
+      const stopOut = await handleStop(
+        {
+          conversationId: 'conv-stop-1',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          terminationReason: 'NO_TOOL_CALL',
+        },
+        env,
+      )
+      assert.deepEqual(stopOut, {})
+
+      const report = await getReport({ days: 7 }, env)
+      assert.equal(report.total, 1)
+      assert.equal(report.recent[0].status, 'open')
+      assert.equal(report.recent[0].outcome, 'accepted')
+      assert.equal(report.recent[0].userResponse, 'Öneriyi uygula')
+      assert.equal(report.recent[0].assistantReply, 'Boş ekran hatası düzeltildi, npm test geçti.')
+
+      // Second Stop call does not overwrite already finalized record
+      fs.writeFileSync(
+        transcript,
+        JSON.stringify({ role: 'assistant', text: 'bambaşka sonraki metin' }),
+        'utf8',
+      )
+      await handleStop(
+        {
+          conversationId: 'conv-stop-1',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          terminationReason: 'NO_TOOL_CALL',
+        },
+        env,
+      )
+      const afterSecondStop = await getReport({ days: 7 }, env)
+      assert.equal(afterSecondStop.recent[0].assistantReply, 'Boş ekran hatası düzeltildi, npm test geçti.')
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('!! bypass kaydı DB ye bypass olarak yazılır', async () => {
+    const sandbox = makeSandbox()
+    const env = { PATH: sandbox.base, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    try {
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-bypass',
+          cwd: sandbox.projectDir,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'hızlıca commit at !!',
+          invocationNum: 0,
+        },
+        env,
+      )
+      const report = await getReport({ days: 7 }, env)
+      assert.equal(report.total, 1)
+      assert.equal(report.counts.bypass, 1)
+      assert.equal(report.recent[0].prompt, 'hızlıca commit at')
+      assert.equal(report.recent[0].outcome, 'bypass')
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+    }
+  })
+
+  test('stop.mjs symlink ile çağrıldığında ve PROMPT_KONTROL_INTERNAL=1 iken {} döner', async () => {
+    const sandbox = makeSandbox()
+    const symlinkPath = path.join(sandbox.base, 'stop-link.mjs')
+    fs.symlinkSync(STOP_SCRIPT, symlinkPath)
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+    })
+    const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    try {
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-sym',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'README dosyasını güncelle',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(
+        transcript,
+        [
+          JSON.stringify({ role: 'user', text: 'README dosyasını güncelle' }),
+          JSON.stringify({ role: 'assistant', text: 'README güncellendi.' }),
+        ].join('\n'),
+        'utf8',
+      )
+
+      const runInternal = spawnSync(process.execPath, ['--no-warnings', symlinkPath], {
+        env: { ...env, PROMPT_KONTROL_INTERNAL: '1' },
+        input: JSON.stringify({
+          conversationId: 'conv-sym',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        }),
+        encoding: 'utf8',
+      })
+      assert.equal(runInternal.status, 0)
+      assert.deepEqual(JSON.parse(runInternal.stdout), {})
+
+      const runNormal = spawnSync(process.execPath, ['--no-warnings', symlinkPath], {
+        env,
+        input: JSON.stringify({
+          conversationId: 'conv-sym',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        }),
+        encoding: 'utf8',
+      })
+      assert.equal(runNormal.status, 0)
+      assert.deepEqual(JSON.parse(runNormal.stdout), {})
+
+      const report = await getReport({ days: 7 }, env)
+      assert.equal(report.recent[0].assistantReply, 'README güncellendi.')
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('Stop motor kaynaklı <system-reminder> kullanıcı satırını userResponse sanmaz ve slash komutu bayat lastReviewId yi temizler', async () => {
+    const sandbox = makeSandbox()
+    const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    try {
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-engine-row',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'hatayı düzelt',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(
+        transcript,
+        [
+          JSON.stringify({ role: 'user', text: 'hatayı düzelt' }),
+          JSON.stringify({ role: 'user', text: '<system-reminder>internal</system-reminder>' }),
+          JSON.stringify({ role: 'assistant', text: 'Bitti.' }),
+        ].join('\n'),
+        'utf8',
+      )
+      await handleStop(
+        {
+          conversationId: 'conv-engine-row',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        },
+        env,
+      )
+      const rep1 = await getReport({ days: 7 }, env)
+      assert.equal(rep1.recent[0].userResponse, null)
+      assert.equal(rep1.recent[0].outcome, 'completed')
+
+      // Stale lastReviewId cleared when next turn is a slash command
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-stale',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'eski yarım kalan istek',
+          invocationNum: 0,
+        },
+        env,
+      )
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-stale',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: '/plan',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(transcript, JSON.stringify({ role: 'assistant', text: 'Plan cevabı' }), 'utf8')
+      await handleStop(
+        {
+          conversationId: 'conv-stale',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        },
+        env,
+      )
+      const rep2 = await getReport({ days: 7 }, env)
+      const staleRow = rep2.recent.find(r => r.prompt === 'eski yarım kalan istek')
+      assert.equal(staleRow?.assistantReply, null)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+})
