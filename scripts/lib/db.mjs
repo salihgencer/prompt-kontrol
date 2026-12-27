@@ -1,0 +1,583 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { shorten } from './context.mjs'
+import { resolveStateDir } from './state.mjs'
+
+const MAX_STORED_PROMPT = 2_000
+const MAX_STORED_SUGGESTION = 2_000
+const MAX_STORED_REPLY = 1_000
+const MAX_LEARNING_NOTE = 200
+const MAX_HINTS_CHARS = 800
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  conversation_id TEXT,
+  project TEXT,
+  provider TEXT,
+  status TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  quality INTEGER,
+  impact INTEGER,
+  open_json TEXT NOT NULL DEFAULT '[]',
+  suggestion TEXT NOT NULL DEFAULT '',
+  has_guesses INTEGER NOT NULL DEFAULT 0,
+  latency_ms INTEGER,
+  outcome TEXT,
+  user_response TEXT,
+  assistant_reply TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_project_created ON reviews(project, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_conv ON reviews(conversation_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS learnings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  note TEXT NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  UNIQUE(scope, kind, note)
+);
+CREATE INDEX IF NOT EXISTS idx_learnings_scope_hits ON learnings(scope, hits DESC, updated_at DESC);
+`
+
+let sqliteModulePromise
+
+async function loadSqlite() {
+  if (sqliteModulePromise === undefined) {
+    sqliteModulePromise = import('node:sqlite').catch(() => null)
+  }
+  return sqliteModulePromise
+}
+
+function ensureStateDir(env) {
+  const dir = resolveStateDir(env)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
+function dbFilePath(env) {
+  return path.join(resolveStateDir(env), 'history.sqlite')
+}
+
+function jsonlFilePath(env) {
+  return path.join(resolveStateDir(env), 'history.jsonl')
+}
+
+function chmodPrivate(filePath) {
+  if (process.platform === 'win32') return
+  try {
+    fs.chmodSync(filePath, 0o600)
+  } catch {
+    // Ignore permission errors on unsupported filesystems.
+  }
+}
+
+async function withDb(env, fn, fallbackValue) {
+  const sqlite = await loadSqlite()
+  if (!sqlite?.DatabaseSync) return fallbackValue
+
+  let db
+  try {
+    ensureStateDir(env)
+    const file = dbFilePath(env)
+    db = new sqlite.DatabaseSync(file)
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;')
+    db.exec(SCHEMA_SQL)
+    chmodPrivate(file)
+    return fn(db)
+  } catch {
+    return fallbackValue
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      // Ignore close errors.
+    }
+  }
+}
+
+function sanitizeHintText(text) {
+  return String(text ?? '')
+    .replace(/<\/?history_hints>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function clip(value, max) {
+  if (typeof value !== 'string') return ''
+  return shorten(value.trim(), max)
+}
+
+function appendJsonlFallback(record, env) {
+  try {
+    ensureStateDir(env)
+    const file = jsonlFilePath(env)
+    fs.appendFileSync(file, JSON.stringify(record) + '\n', 'utf8')
+    chmodPrivate(file)
+  } catch {
+    // Fail open.
+  }
+}
+
+function emptyReport(days, project) {
+  return {
+    days,
+    project: project ?? null,
+    total: 0,
+    counts: { clear: 0, open: 0, bypass: 0, no_cli: 0, failed: 0 },
+    outcomes: {},
+    avgQuality: null,
+    avgImpact: null,
+    qualityDelta: null,
+    impactDelta: null,
+    topOpen: [],
+    projects: [],
+    recent: [],
+  }
+}
+
+export async function recordReview(entry, env = process.env) {
+  const createdAt = typeof entry?.createdAt === 'string' ? entry.createdAt : new Date().toISOString()
+  const openList = Array.isArray(entry?.open)
+    ? entry.open.filter(one => typeof one === 'string' && one.trim() !== '').slice(0, 3)
+    : []
+  const payload = {
+    created_at: createdAt,
+    conversation_id: typeof entry?.conversationId === 'string' ? entry.conversationId : null,
+    project: typeof entry?.project === 'string' && entry.project.trim() ? entry.project.trim() : null,
+    provider: typeof entry?.provider === 'string' ? entry.provider : null,
+    status: typeof entry?.status === 'string' ? entry.status : 'unknown',
+    prompt: clip(entry?.prompt ?? '', MAX_STORED_PROMPT),
+    quality: typeof entry?.quality === 'number' && Number.isFinite(entry.quality) ? Math.round(entry.quality) : null,
+    impact: typeof entry?.impact === 'number' && Number.isFinite(entry.impact) ? Math.round(entry.impact) : null,
+    open_json: JSON.stringify(openList),
+    suggestion: clip(entry?.suggestion ?? '', MAX_STORED_SUGGESTION),
+    has_guesses: entry?.hasGuesses ? 1 : 0,
+    latency_ms: typeof entry?.latencyMs === 'number' && Number.isFinite(entry.latencyMs) ? Math.max(0, Math.round(entry.latencyMs)) : null,
+    outcome: typeof entry?.outcome === 'string' ? entry.outcome : null,
+    user_response: entry?.userResponse ? clip(entry.userResponse, MAX_STORED_REPLY) : null,
+    assistant_reply: entry?.assistantReply ? clip(entry.assistantReply, MAX_STORED_REPLY) : null,
+  }
+
+  const sqlite = await loadSqlite()
+  if (!sqlite?.DatabaseSync) {
+    appendJsonlFallback(payload, env)
+    return null
+  }
+
+  return withDb(
+    env,
+    db => {
+      const stmt = db.prepare(`
+        INSERT INTO reviews (
+          created_at, conversation_id, project, provider, status, prompt,
+          quality, impact, open_json, suggestion, has_guesses, latency_ms,
+          outcome, user_response, assistant_reply
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      const info = stmt.run(
+        payload.created_at,
+        payload.conversation_id,
+        payload.project,
+        payload.provider,
+        payload.status,
+        payload.prompt,
+        payload.quality,
+        payload.impact,
+        payload.open_json,
+        payload.suggestion,
+        payload.has_guesses,
+        payload.latency_ms,
+        payload.outcome,
+        payload.user_response,
+        payload.assistant_reply,
+      )
+      return Number(info.lastInsertRowid)
+    },
+    null,
+  )
+}
+
+export async function updateReviewOutcome(id, patch, env = process.env) {
+  if (!Number.isInteger(id) || id <= 0) return false
+  return withDb(
+    env,
+    db => {
+      const current = db.prepare('SELECT id, outcome, user_response, assistant_reply FROM reviews WHERE id = ?').get(id)
+      if (!current) return false
+
+      const outcome = typeof patch?.outcome === 'string' ? patch.outcome : current.outcome
+      const userResponse =
+        typeof patch?.userResponse === 'string' && patch.userResponse.trim()
+          ? clip(patch.userResponse, MAX_STORED_REPLY)
+          : current.user_response
+      const assistantReply =
+        typeof patch?.assistantReply === 'string' && patch.assistantReply.trim()
+          ? clip(patch.assistantReply, MAX_STORED_REPLY)
+          : current.assistant_reply
+
+      db.prepare('UPDATE reviews SET outcome = ?, user_response = ?, assistant_reply = ? WHERE id = ?').run(
+        outcome,
+        userResponse,
+        assistantReply,
+        id,
+      )
+      return true
+    },
+    false,
+  )
+}
+
+export async function upsertLearning({ scope = 'global', kind = 'preference', note }, env = process.env) {
+  const cleanNote = sanitizeHintText(note).slice(0, MAX_LEARNING_NOTE)
+  if (!cleanNote) return false
+  const cleanScope = typeof scope === 'string' && scope.trim() ? scope.trim() : 'global'
+  const cleanKind = ['skip_pattern', 'common_gap', 'preference'].includes(kind) ? kind : 'preference'
+  const now = new Date().toISOString()
+
+  return withDb(
+    env,
+    db => {
+      db.prepare(`
+        INSERT INTO learnings (scope, kind, note, hits, updated_at)
+        VALUES (?, ?, ?, 1, ?)
+        ON CONFLICT(scope, kind, note) DO UPDATE SET
+          hits = hits + 1,
+          updated_at = excluded.updated_at
+      `).run(cleanScope, cleanKind, cleanNote, now)
+      return true
+    },
+    false,
+  )
+}
+
+export async function listLearnings(scope, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      const rows = scope
+        ? db
+            .prepare(
+              'SELECT id, scope, kind, note, hits, updated_at FROM learnings WHERE scope = ? OR scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 20',
+            )
+            .all(scope, 'global')
+        : db
+            .prepare('SELECT id, scope, kind, note, hits, updated_at FROM learnings ORDER BY hits DESC, updated_at DESC LIMIT 50')
+            .all()
+      return rows.map(r => ({
+        id: Number(r.id),
+        scope: r.scope,
+        kind: r.kind,
+        note: r.note,
+        hits: Number(r.hits),
+        updatedAt: r.updated_at,
+      }))
+    },
+    [],
+  )
+}
+
+export async function clearLearnings(scope, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      const info = scope
+        ? db.prepare('DELETE FROM learnings WHERE scope = ?').run(scope)
+        : db.prepare('DELETE FROM learnings').run()
+      return Number(info.changes ?? 0)
+    },
+    0,
+  )
+}
+
+export async function clearReviews({ olderThanDays } = {}, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      if (typeof olderThanDays === 'number' && Number.isFinite(olderThanDays) && olderThanDays > 0) {
+        const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString()
+        const info = db.prepare('DELETE FROM reviews WHERE created_at < ?').run(cutoff)
+        return Number(info.changes ?? 0)
+      }
+      const info = db.prepare('DELETE FROM reviews').run()
+      return Number(info.changes ?? 0)
+    },
+    0,
+  )
+}
+
+export async function buildHistoryHints(project, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      const lines = []
+      const learnings = project
+        ? db
+            .prepare(
+              'SELECT kind, note FROM learnings WHERE scope = ? OR scope = ? ORDER BY CASE WHEN scope = ? THEN 0 ELSE 1 END, hits DESC, updated_at DESC LIMIT 5',
+            )
+            .all(project, 'global', project)
+        : db
+            .prepare('SELECT kind, note FROM learnings WHERE scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 5')
+            .all('global')
+
+      for (const item of learnings) {
+        const clean = sanitizeHintText(item.note)
+        if (clean) lines.push(`- [${item.kind}] ${clean}`)
+      }
+
+      const bypassRows = project
+        ? db
+            .prepare(
+              "SELECT prompt FROM reviews WHERE status = 'bypass' AND project = ? ORDER BY created_at DESC LIMIT 3",
+            )
+            .all(project)
+        : db
+            .prepare("SELECT prompt FROM reviews WHERE status = 'bypass' ORDER BY created_at DESC LIMIT 3")
+            .all()
+
+      if (bypassRows.length > 0) {
+        const samples = bypassRows
+          .map(r => `"${sanitizeHintText(r.prompt).slice(0, 60)}"`)
+          .filter(s => s !== '""')
+        if (samples.length > 0) {
+          lines.push(`- Recently bypassed with !! (avoid over-asking similar prompts): ${samples.join(', ')}`)
+        }
+      }
+
+      if (lines.length === 0) return ''
+
+      const openTag = '<history_hints>\n'
+      const closeTag = '\n</history_hints>'
+      const maxBody = MAX_HINTS_CHARS - openTag.length - closeTag.length
+      const body = []
+      let used = 0
+      for (const line of lines) {
+        const extra = body.length === 0 ? line.length : line.length + 1
+        if (used + extra > maxBody) {
+          const room = maxBody - used - (body.length === 0 ? 0 : 1)
+          if (room > 20) body.push(line.slice(0, room - 1) + '…')
+          break
+        }
+        body.push(line)
+        used += extra
+      }
+      if (body.length === 0) return ''
+      return `${openTag}${body.join('\n')}${closeTag}`
+    },
+    '',
+  )
+}
+
+function roundAvg(sum, count) {
+  return count > 0 ? Math.round(sum / count) : null
+}
+
+export async function getReport({ days = 30, project } = {}, env = process.env) {
+  const safeDays = typeof days === 'number' && Number.isFinite(days) && days > 0 ? Math.round(days) : 30
+  const fallback = emptyReport(safeDays, project)
+
+  return withDb(
+    env,
+    db => {
+      const now = Date.now()
+      const since = new Date(now - safeDays * 86_400_000).toISOString()
+      const prevSince = new Date(now - 2 * safeDays * 86_400_000).toISOString()
+
+      const rows = project
+        ? db
+            .prepare('SELECT * FROM reviews WHERE created_at >= ? AND project = ? ORDER BY created_at DESC')
+            .all(since, project)
+        : db.prepare('SELECT * FROM reviews WHERE created_at >= ? ORDER BY created_at DESC').all(since)
+
+      const prevRows = project
+        ? db
+            .prepare('SELECT quality, impact FROM reviews WHERE created_at >= ? AND created_at < ? AND project = ?')
+            .all(prevSince, since, project)
+        : db
+            .prepare('SELECT quality, impact FROM reviews WHERE created_at >= ? AND created_at < ?')
+            .all(prevSince, since)
+
+      const counts = { clear: 0, open: 0, bypass: 0, no_cli: 0, failed: 0 }
+      const outcomes = {}
+      const openFreq = new Map()
+      const projectMap = new Map()
+      let qSum = 0
+      let qCnt = 0
+      let iSum = 0
+      let iCnt = 0
+
+      for (const r of rows) {
+        if (r.status in counts) counts[r.status] += 1
+        if (r.outcome) outcomes[r.outcome] = (outcomes[r.outcome] ?? 0) + 1
+        if (typeof r.quality === 'number') {
+          qSum += r.quality
+          qCnt += 1
+        }
+        if (typeof r.impact === 'number') {
+          iSum += r.impact
+          iCnt += 1
+        }
+
+        try {
+          const opens = JSON.parse(r.open_json || '[]')
+          if (Array.isArray(opens)) {
+            for (const q of opens) {
+              if (typeof q === 'string' && q.trim()) {
+                const key = q.trim()
+                openFreq.set(key, (openFreq.get(key) ?? 0) + 1)
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed open_json.
+        }
+
+        const projKey = r.project || '(bilinmiyor)'
+        const acc = projectMap.get(projKey) ?? { project: projKey, total: 0, qSum: 0, qCnt: 0, iSum: 0, iCnt: 0 }
+        acc.total += 1
+        if (typeof r.quality === 'number') {
+          acc.qSum += r.quality
+          acc.qCnt += 1
+        }
+        if (typeof r.impact === 'number') {
+          acc.iSum += r.impact
+          acc.iCnt += 1
+        }
+        projectMap.set(projKey, acc)
+      }
+
+      let pqSum = 0
+      let pqCnt = 0
+      let piSum = 0
+      let piCnt = 0
+      for (const r of prevRows) {
+        if (typeof r.quality === 'number') {
+          pqSum += r.quality
+          pqCnt += 1
+        }
+        if (typeof r.impact === 'number') {
+          piSum += r.impact
+          piCnt += 1
+        }
+      }
+
+      const avgQuality = roundAvg(qSum, qCnt)
+      const avgImpact = roundAvg(iSum, iCnt)
+      const prevQuality = roundAvg(pqSum, pqCnt)
+      const prevImpact = roundAvg(piSum, piCnt)
+
+      const topOpen = [...openFreq.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([question, count]) => ({ question, count }))
+
+      const projects = [...projectMap.values()]
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 8)
+        .map(p => ({
+          project: p.project,
+          total: p.total,
+          avgQuality: roundAvg(p.qSum, p.qCnt),
+          avgImpact: roundAvg(p.iSum, p.iCnt),
+        }))
+
+      const recent = rows.slice(0, 5).map(r => ({
+        id: Number(r.id),
+        createdAt: r.created_at,
+        project: r.project,
+        provider: r.provider,
+        status: r.status,
+        prompt: r.prompt,
+        quality: r.quality,
+        impact: r.impact,
+        outcome: r.outcome,
+        userResponse: r.user_response,
+        assistantReply: r.assistant_reply,
+      }))
+
+      return {
+        days: safeDays,
+        project: project ?? null,
+        total: rows.length,
+        counts,
+        outcomes,
+        avgQuality,
+        avgImpact,
+        qualityDelta: avgQuality !== null && prevQuality !== null ? avgQuality - prevQuality : null,
+        impactDelta: avgImpact !== null && prevImpact !== null ? avgImpact - prevImpact : null,
+        topOpen,
+        projects,
+        recent,
+      }
+    },
+    fallback,
+  )
+}
+
+export async function getRecentReviewsForLearning({ limit = 40, project } = {}, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      const safeLimit = Math.max(1, Math.min(100, Math.round(limit)))
+      const rows = project
+        ? db
+            .prepare(
+              "SELECT id, project, status, prompt, quality, impact, open_json, suggestion, outcome, user_response FROM reviews WHERE status IN ('open', 'bypass') AND project = ? ORDER BY created_at DESC LIMIT ?",
+            )
+            .all(project, safeLimit)
+        : db
+            .prepare(
+              "SELECT id, project, status, prompt, quality, impact, open_json, suggestion, outcome, user_response FROM reviews WHERE status IN ('open', 'bypass') ORDER BY created_at DESC LIMIT ?",
+            )
+            .all(safeLimit)
+      return rows.map(r => {
+        let open = []
+        try {
+          const parsed = JSON.parse(r.open_json || '[]')
+          if (Array.isArray(parsed)) open = parsed
+        } catch {
+          open = []
+        }
+        return {
+          id: Number(r.id),
+          project: r.project,
+          status: r.status,
+          prompt: r.prompt,
+          quality: r.quality,
+          impact: r.impact,
+          open,
+          suggestion: r.suggestion,
+          outcome: r.outcome,
+          userResponse: r.user_response,
+        }
+      })
+    },
+    [],
+  )
+}
+
+export async function getStatsSummary(env = process.env) {
+  const sqlite = await loadSqlite()
+  if (!sqlite?.DatabaseSync) {
+    return { total: 0, learnings: 0, backend: 'jsonl' }
+  }
+  return withDb(
+    env,
+    db => {
+      const rev = db.prepare('SELECT COUNT(*) AS c FROM reviews').get()
+      const lrn = db.prepare('SELECT COUNT(*) AS c FROM learnings').get()
+      return {
+        total: Number(rev?.c ?? 0),
+        learnings: Number(lrn?.c ?? 0),
+        backend: 'sqlite',
+      }
+    },
+    { total: 0, learnings: 0, backend: 'sqlite' },
+  )
+}
