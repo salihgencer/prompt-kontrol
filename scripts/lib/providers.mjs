@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import { shorten } from './context.mjs'
 import { buildReviewPrompt, parseVerdict } from './rules.mjs'
 
-export const PROVIDER_ORDER = Object.freeze(['agy', 'claude', 'codex', 'opencode'])
+export const PROVIDER_ORDER = Object.freeze(['claude', 'agy', 'codex'])
 
-const DEFAULT_TIMEOUT_MS = 10_000
+const DEFAULT_TIMEOUT_MS = 20_000
 const MAX_OUTPUT_BYTES = 512 * 1024
+const MAX_STDERR_BYTES = 4 * 1024
 const MAX_ARGV_PROMPT = 24_000
 const SIGKILL_GRACE_MS = 200
 
@@ -24,11 +26,41 @@ function isExecutableFile(filePath) {
   }
 }
 
+function fallbackSearchDirs(env) {
+  const home = env?.HOME?.trim() || env?.USERPROFILE?.trim()
+  if (!home) return []
+
+  const dirs = [
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.claude', 'local'),
+    path.join(home, '.claude', 'local', 'bin'),
+    path.join(home, '.antigravity', 'bin'),
+    path.join(home, '.npm-global', 'bin'),
+    path.join(home, '.bun', 'bin'),
+    path.join(home, '.volta', 'bin'),
+    path.join(home, 'bin'),
+  ]
+
+  if (env?.PROMPT_KONTROL_NO_SYSTEM_PATHS !== '1') {
+    dirs.push(path.dirname(process.execPath))
+    if (process.platform !== 'win32') {
+      dirs.push(
+        '/opt/homebrew/bin',
+        '/usr/local/bin',
+        '/Applications/Antigravity.app/Contents/Resources/app/bin',
+      )
+    }
+  }
+
+  return dirs
+}
+
 export function findExecutable(name, env = process.env) {
   const rawPath = env?.PATH ?? env?.Path ?? ''
-  if (!rawPath) return null
+  const pathDirs = rawPath ? rawPath.split(path.delimiter).filter(Boolean) : []
+  const dirs = [...new Set([...pathDirs, ...fallbackSearchDirs(env)])]
+  if (dirs.length === 0) return null
 
-  const dirs = rawPath.split(path.delimiter).filter(Boolean)
   const exts =
     process.platform === 'win32'
       ? (env?.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
@@ -79,25 +111,25 @@ function buildArgvPrompt(context, prompt) {
 
 function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
   switch (provider) {
+    case 'claude':
+      return {
+        args: [
+          '-p',
+          '--model',
+          env?.PROMPT_KONTROL_CLAUDE_MODEL || 'claude-opus-5-6',
+          '--no-session-persistence',
+        ],
+        stdinText: fullPrompt,
+      }
     case 'agy':
       return {
         args: [
           '-p',
           buildArgvPrompt(context, prompt),
           '--model',
-          env?.PROMPT_KONTROL_AGY_MODEL || 'gemini-helium-low',
+          env?.PROMPT_KONTROL_AGY_MODEL || 'gemini-4-neon-high',
         ],
         stdinText: null,
-      }
-    case 'claude':
-      return {
-        args: [
-          '-p',
-          '--model',
-          env?.PROMPT_KONTROL_CLAUDE_MODEL || 'sonnet',
-          '--no-session-persistence',
-        ],
-        stdinText: fullPrompt,
       }
     case 'codex': {
       const args = ['exec', '--ephemeral', '-s', 'read-only']
@@ -107,38 +139,46 @@ function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
       args.push('-')
       return { args, stdinText: fullPrompt }
     }
-    case 'opencode': {
-      const args = ['run']
-      if (env?.PROMPT_KONTROL_OPENCODE_MODEL) {
-        args.push('--model', env.PROMPT_KONTROL_OPENCODE_MODEL)
-      }
-      args.push(buildArgvPrompt(context, prompt))
-      return { args, stdinText: null }
-    }
     default:
       return null
   }
 }
 
+function buildChildEnv(executable, env) {
+  const existingPath = env?.PATH ?? env?.Path ?? ''
+  const pathParts = existingPath ? existingPath.split(path.delimiter).filter(Boolean) : []
+  const enriched = [
+    ...new Set([path.dirname(executable), path.dirname(process.execPath), ...pathParts]),
+  ].join(path.delimiter)
+
+  return {
+    ...env,
+    PATH: enriched,
+    PROMPT_KONTROL_INTERNAL: '1',
+  }
+}
+
 function runCommand(executable, args, stdinText, timeoutMs, env) {
   return new Promise(resolve => {
-    if (timeoutMs <= 0) return resolve({ ok: false, stdout: '' })
+    if (timeoutMs <= 0) return resolve({ ok: false, stdout: '', reason: 'timeout' })
 
     const target = resolveSpawnCommand(executable, args)
     let child
     try {
       child = spawn(target.command, target.args, {
         shell: target.shell,
-        stdio: [stdinText !== null ? 'pipe' : 'ignore', 'pipe', 'ignore'],
-        env: { ...env, PROMPT_KONTROL_INTERNAL: '1' },
+        cwd: os.tmpdir(),
+        stdio: [stdinText !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        env: buildChildEnv(executable, env),
       })
-    } catch {
-      return resolve({ ok: false, stdout: '' })
+    } catch (error) {
+      return resolve({ ok: false, stdout: '', reason: `spawn-error: ${String(error?.message || error)}` })
     }
 
     let settled = false
     let timedOut = false
     let stdout = ''
+    let stderr = ''
     let killTimer
     let reapTimer
 
@@ -156,15 +196,15 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
       try {
         child.kill('SIGTERM')
       } catch {
-        return finish({ ok: false, stdout: '' })
+        return finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` })
       }
       killTimer = setTimeout(() => {
         try {
           child.kill('SIGKILL')
         } catch {
-          return finish({ ok: false, stdout: '' })
+          return finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` })
         }
-        reapTimer = setTimeout(() => finish({ ok: false, stdout: '' }), 100)
+        reapTimer = setTimeout(() => finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` }), 100)
         reapTimer.unref?.()
       }, SIGKILL_GRACE_MS)
       killTimer.unref?.()
@@ -176,10 +216,17 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
       if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk
     })
 
-    child.on('error', () => finish({ ok: false, stdout: '' }))
+    child.stderr?.setEncoding('utf8')
+    child.stderr?.on('data', chunk => {
+      if (stderr.length < MAX_STDERR_BYTES) stderr += chunk
+    })
+
+    child.on('error', err => finish({ ok: false, stdout: '', reason: `error: ${String(err?.message || err)}` }))
     child.on('close', code => {
-      if (timedOut) return finish({ ok: false, stdout: '' })
-      finish({ ok: code === 0, stdout })
+      if (timedOut) return finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` })
+      if (code === 0) return finish({ ok: true, stdout, reason: '' })
+      const errHint = stderr.replace(/\s+/g, ' ').trim().slice(0, 200)
+      finish({ ok: false, stdout: '', reason: `exit ${code}${errHint ? `: ${errHint}` : ''}` })
     })
 
     if (stdinText !== null && child.stdin) {
@@ -214,12 +261,13 @@ export async function reviewWithProviders({
     .filter(item => item.executable !== null)
 
   if (available.length === 0) {
-    return { status: 'no_cli', tried: [] }
+    return { status: 'no_cli', tried: [], errors: [] }
   }
 
   const fullPrompt = buildReviewPrompt(context, prompt, shorten)
   const deadline = Date.now() + budgetMs
   const tried = []
+  const errors = []
 
   for (let i = 0; i < available.length; i++) {
     const { name, executable } = available[i]
@@ -235,20 +283,25 @@ export async function reviewWithProviders({
     if (!spec) continue
 
     tried.push(name)
-    const { ok, stdout } = await runCommand(
+    const { ok, stdout, reason } = await runCommand(
       executable,
       spec.args,
       spec.stdinText,
       attemptTimeout,
       env,
     )
-    if (!ok) continue
+    if (!ok) {
+      errors.push(`${name}: ${reason || 'failed'}`)
+      continue
+    }
 
     const verdict = parseVerdict(stdout)
     if (verdict !== null) {
       return { status: 'ok', provider: name, verdict }
     }
+    const sample = stdout.replace(/\s+/g, ' ').trim().slice(0, 120)
+    errors.push(`${name}: invalid-json${sample ? ` (${sample})` : ''}`)
   }
 
-  return { status: 'failed', tried }
+  return { status: 'failed', tried, errors }
 }

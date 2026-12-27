@@ -67,13 +67,12 @@ agy plugin install https://github.com/salihgencer/prompt-kontrol
 
 ### Nasıl çalışır?
 
-`PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, `GEMINI.md` / `AGENTS.md` / `CLAUDE.md`, `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 10 saniye bütçe):
+`PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, `GEMINI.md` / `AGENTS.md` / `CLAUDE.md`, `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe):
 
-1. **`agy`** — `agy -p --model gemini-helium-low` (Antigravity aboneliğinden Gemini Helium)
-2. **`claude`** — `claude -p --model sonnet --no-session-persistence`
+1. **`claude`** — `claude -p --model claude-opus-5-6 --no-session-persistence` (Claude Opus 5.6)
+2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)
 3. **`codex`** — `codex exec --ephemeral -s read-only -`
-4. **`opencode`** — `opencode run`
-5. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
+4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
 - **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
 - **Açık karar varsa:** Ajan işe başlamadan Antigravity'nin native `ask_question` penceresini açıp puanı, açık noktaları ve `[tahmin]` içeren öneriyi sunar.
@@ -89,10 +88,11 @@ Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22+ `node:s
 
 ### İsteğe bağlı ortam değişkenleri
 
-- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`agy`, `claude`, `codex`, `opencode`).
-- `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-helium-low` modelini değiştir.
-- `PROMPT_KONTROL_CLAUDE_MODEL` / `PROMPT_KONTROL_CODEX_MODEL` / `PROMPT_KONTROL_OPENCODE_MODEL`: Yedek CLI modellerini özelleştir.
-- `PROMPT_KONTROL_TIMEOUT_MS`: Toplam zaman aşımı (varsayılan `10000`).
+- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
+- `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `claude-opus-5-6` modelini değiştir.
+- `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
+- `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.
+- `PROMPT_KONTROL_TIMEOUT_MS`: Toplam zaman aşımı (varsayılan `20000`).
 - `PROMPT_KONTROL_STATE_DIR`: Durum ve `history.sqlite` dizinini özelleştir (varsayılan `~/.gemini/config/prompt-kontrol`).
 
 ### Antigravity testleri

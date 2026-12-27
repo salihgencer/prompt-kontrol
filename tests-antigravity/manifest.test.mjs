@@ -36,7 +36,7 @@ describe('Antigravity plugin manifest & components', () => {
     const pre = entry.PreInvocation[0]
     assert.equal(pre.type, 'command')
     assert.equal(pre.command, 'node --no-warnings ./scripts/pre-invocation.mjs')
-    assert.equal(pre.timeout, 15)
+    assert.equal(pre.timeout, 25)
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'pre-invocation.mjs')))
 
     assert.ok(Array.isArray(entry.Stop))

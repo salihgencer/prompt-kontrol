@@ -2,7 +2,7 @@
 name: prompt-kontrol-reviewer
 description: >-
   Fast, read-only prompt quality reviewer used as a fallback when no local
-  reviewer CLI (agy, claude, codex, opencode) is installed. Evaluates a user
+  reviewer CLI (claude, agy, codex) is installed. Evaluates a user
   prompt against conversation and project context and returns JSON only.
 tools: []
 mainAgent: false
