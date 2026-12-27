@@ -57,6 +57,13 @@ async function loadSqlite() {
 function ensureStateDir(env) {
   const dir = resolveStateDir(env)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  if (process.platform !== 'win32') {
+    try {
+      fs.chmodSync(dir, 0o700)
+    } catch {
+      // Ignore permission errors on unsupported filesystems.
+    }
+  }
   return dir
 }
 
@@ -71,7 +78,7 @@ function jsonlFilePath(env) {
 function chmodPrivate(filePath) {
   if (process.platform === 'win32') return
   try {
-    fs.chmodSync(filePath, 0o600)
+    if (fs.existsSync(filePath)) fs.chmodSync(filePath, 0o600)
   } catch {
     // Ignore permission errors on unsupported filesystems.
   }
@@ -86,9 +93,11 @@ async function withDb(env, fn, fallbackValue) {
     ensureStateDir(env)
     const file = dbFilePath(env)
     db = new sqlite.DatabaseSync(file)
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 2000;')
+    db.exec('PRAGMA busy_timeout = 2000; PRAGMA journal_mode = WAL;')
     db.exec(SCHEMA_SQL)
     chmodPrivate(file)
+    chmodPrivate(`${file}-wal`)
+    chmodPrivate(`${file}-shm`)
     return fn(db)
   } catch {
     return fallbackValue
@@ -103,7 +112,7 @@ async function withDb(env, fn, fallbackValue) {
 
 function sanitizeHintText(text) {
   return String(text ?? '')
-    .replace(/<\/?history_hints>/gi, '')
+    .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -296,10 +305,15 @@ export async function clearLearnings(scope, env = process.env) {
 }
 
 export async function clearReviews({ olderThanDays } = {}, env = process.env) {
+  if (olderThanDays !== undefined) {
+    if (typeof olderThanDays !== 'number' || !Number.isFinite(olderThanDays) || olderThanDays <= 0) {
+      return 0
+    }
+  }
   return withDb(
     env,
     db => {
-      if (typeof olderThanDays === 'number' && Number.isFinite(olderThanDays) && olderThanDays > 0) {
+      if (olderThanDays !== undefined) {
         const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString()
         const info = db.prepare('DELETE FROM reviews WHERE created_at < ?').run(cutoff)
         return Number(info.changes ?? 0)

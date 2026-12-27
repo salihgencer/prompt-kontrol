@@ -40,6 +40,7 @@ export function formatReport(data) {
   const lines = [
     header,
     `Kontrol: ${data.total} · Net: ${data.counts.clear} · Açık karar: ${data.counts.open} · Bypass (!!): ${data.counts.bypass}` +
+      (data.counts.no_cli > 0 ? ` · Alt-ajan: ${data.counts.no_cli}` : '') +
       (data.counts.failed > 0 ? ` · Başarısız: ${data.counts.failed}` : ''),
   ]
 
@@ -96,16 +97,14 @@ export async function distillLearnings({ project, env = process.env } = {}) {
   const rows = await getRecentReviewsForLearning({ limit: 50, project }, env)
   const saved = []
 
-  // 1. Recurring open questions (seen 2+ times)
   const gapCounts = new Map()
-  // 2. Repeated bypass prompts or rejected ('original') prompts
-  const bypassPrompts = []
+  const bypassCounts = new Map()
   const rejectedOpens = new Map()
 
   for (const row of rows) {
     if (row.status === 'bypass') {
-      const cleaned = row.prompt.replace(/\s+/g, ' ').trim()
-      if (cleaned) bypassPrompts.push(cleaned)
+      const cleaned = row.prompt.replace(/\s+/g, ' ').trim().slice(0, 60)
+      if (cleaned) bypassCounts.set(cleaned, (bypassCounts.get(cleaned) ?? 0) + 1)
       continue
     }
     if (row.status === 'open') {
@@ -122,7 +121,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const [question, count] of [...gapCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
     if (count < 2) continue
-    const note = `Sık açık kalan soru (${count}x): ${question}`
+    const note = `Sık açık kalan soru: ${question}`
     if (await upsertLearning({ scope, kind: 'common_gap', note }, env)) {
       saved.push({ scope, kind: 'common_gap', note })
     }
@@ -130,15 +129,15 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const [question, count] of [...rejectedOpens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
     if (count < 2) continue
-    const note = `Kullanıcı bu uyarıda kendi promptunu tercih etti (${count}x): ${question}`
+    const note = `Kullanıcı bu uyarıda kendi promptunu tercih etti: ${question}`
     if (await upsertLearning({ scope, kind: 'skip_pattern', note }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
   }
 
-  if (bypassPrompts.length >= 2) {
-    const uniqueSamples = [...new Set(bypassPrompts)].slice(0, 3).map(s => `"${s.slice(0, 45)}"`)
-    const note = `!! ile sık geçilen kısa/rutin komut örnekleri: ${uniqueSamples.join(', ')}`
+  for (const [prompt, count] of [...bypassCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
+    if (count < 2) continue
+    const note = `!! ile sık geçilen rutin komut: "${prompt}"`
     if (await upsertLearning({ scope, kind: 'skip_pattern', note }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
@@ -156,8 +155,13 @@ async function runCli(argv, env = process.env) {
     let project
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i]
-      if ((arg === '--proje' || arg === '--project') && rest[i + 1]) {
-        project = rest[++i]
+      if (arg === '--proje' || arg === '--project') {
+        const next = rest[i + 1]
+        if (next && !next.startsWith('-')) {
+          project = rest[++i]
+        } else {
+          project = process.cwd()
+        }
       } else if (/^\d+$/.test(arg)) {
         days = Number(arg)
       }
@@ -170,7 +174,9 @@ async function runCli(argv, env = process.env) {
   if (cmd === 'ogren' || cmd === 'öğren' || cmd === 'learn') {
     const sub = (rest[0] || '').trim().toLowerCase()
     if (sub === 'temizle' || sub === 'clear') {
-      const scope = rest[1] && rest[1] !== 'hepsi' && rest[1] !== 'all' ? rest[1] : undefined
+      const rawScope = (rest[1] || '').trim()
+      const lowerScope = rawScope.toLowerCase()
+      const scope = rawScope && lowerScope !== 'hepsi' && lowerScope !== 'all' ? rawScope : undefined
       const removed = await clearLearnings(scope, env)
       console.log(`Öğrenilmiş kurallar sıfırlandı (${removed} kayıt silindi).`)
       return
@@ -188,7 +194,16 @@ async function runCli(argv, env = process.env) {
       return
     }
 
-    const project = sub === 'global' ? undefined : rest[0] === '--proje' ? rest[1] : rest[0] || undefined
+    let project
+    if (sub === 'global' || sub === '') {
+      project = undefined
+    } else if (sub === 'proje' || sub === 'project') {
+      project = rest[1] || process.cwd()
+    } else if (sub === '--proje' || sub === '--project') {
+      project = rest[1] || process.cwd()
+    } else {
+      project = rest[0]
+    }
     const { reviewed, saved } = await distillLearnings({ project, env })
     if (saved.length === 0) {
       console.log(`Son ${reviewed} kayıt tarandı; henüz tekrarlayan yeni bir kalıp (en az 2x) bulunamadı.`)
@@ -223,7 +238,7 @@ async function runCli(argv, env = process.env) {
     return
   }
 
-  console.log('Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|<proje>] | temizle <gün|hepsi>]')
+  console.log('Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|proje|global] | temizle <gün|hepsi>]')
 }
 
 function isMainModule() {

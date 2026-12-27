@@ -26,7 +26,7 @@ export function setControlOff(isOff, env = process.env) {
   const dir = resolveStateDir(env)
   const file = path.join(dir, 'state.json')
   try {
-    fs.mkdirSync(dir, { recursive: true })
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(file, JSON.stringify({ off: Boolean(isOff) }, null, 2) + '\n', 'utf8')
   } catch {
     // Fail open if directory is read-only.

@@ -213,4 +213,85 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
       fs.rmSync(binDir, { recursive: true, force: true })
     }
   })
+
+  test('Stop motor kaynaklı <system-reminder> kullanıcı satırını userResponse sanmaz ve slash komutu bayat lastReviewId yi temizler', async () => {
+    const sandbox = makeSandbox()
+    const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    try {
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-engine-row',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'hatayı düzelt',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(
+        transcript,
+        [
+          JSON.stringify({ role: 'user', text: 'hatayı düzelt' }),
+          JSON.stringify({ role: 'user', text: '<system-reminder>internal</system-reminder>' }),
+          JSON.stringify({ role: 'assistant', text: 'Bitti.' }),
+        ].join('\n'),
+        'utf8',
+      )
+      await handleStop(
+        {
+          conversationId: 'conv-engine-row',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        },
+        env,
+      )
+      const rep1 = await getReport({ days: 7 }, env)
+      assert.equal(rep1.recent[0].userResponse, null)
+      assert.equal(rep1.recent[0].outcome, 'completed')
+
+      // Stale lastReviewId cleared when next turn is a slash command
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-stale',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'eski yarım kalan istek',
+          invocationNum: 0,
+        },
+        env,
+      )
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-stale',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: '/plan',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(transcript, JSON.stringify({ role: 'assistant', text: 'Plan cevabı' }), 'utf8')
+      await handleStop(
+        {
+          conversationId: 'conv-stale',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        },
+        env,
+      )
+      const rep2 = await getReport({ days: 7 }, env)
+      const staleRow = rep2.recent.find(r => r.prompt === 'eski yarım kalan istek')
+      assert.equal(staleRow?.assistantReply, null)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
 })

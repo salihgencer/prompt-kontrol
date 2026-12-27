@@ -88,14 +88,31 @@ export async function handlePreInvocation(payload, env = process.env) {
   if (env?.PROMPT_KONTROL_INTERNAL === '1') return {}
   if (!payload || typeof payload !== 'object') return {}
   if (typeof payload.invocationNum === 'number' && payload.invocationNum !== 0) return {}
-  if (isControlOff(env)) return {}
+
+  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
+  const clearStaleReview = () => {
+    if (turnState.lastReviewId) {
+      writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+        lastReviewId: null,
+        lastReviewStatus: null,
+        lastReviewPrompt: null,
+      })
+    }
+  }
+
+  if (isControlOff(env)) {
+    clearStaleReview()
+    return {}
+  }
 
   const rawInput = typeof payload.lastUserInput === 'string' ? payload.lastUserInput : ''
   const trimmed = rawInput.trim()
-  if (!trimmed || trimmed.startsWith('/')) return {}
+  if (!trimmed || trimmed.startsWith('/')) {
+    clearStaleReview()
+    return {}
+  }
 
   const project = payload.cwd || payload.workspacePaths?.[0] || ''
-  const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
   const hadPreviousAsk = Boolean(turnState.lastAskedText)
 
   const { text, bypass } = stripBypass(rawInput)

@@ -118,13 +118,32 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
 
       const distilled = await distillLearnings({ project: '/work/demo', env })
       assert.ok(distilled.saved.length >= 2)
+      const countAfterFirst = (await listLearnings('/work/demo', env)).length
+
+      // Adding one more occurrence and re-running ogren should increment hits, NOT create duplicate rows
+      await recordReview(
+        {
+          project: '/work/demo',
+          provider: 'agy',
+          status: 'open',
+          prompt: 'hatayı düzelt 3',
+          quality: 40,
+          impact: 50,
+          open: ['Hangi dosya hedefleniyor?'],
+          outcome: 'accepted',
+        },
+        env,
+      )
+      await distillLearnings({ project: '/work/demo', env })
       const stored = await listLearnings('/work/demo', env)
-      assert.ok(stored.some(l => l.kind === 'common_gap' && l.note.includes('Hangi dosya hedefleniyor?')))
+      assert.equal(stored.length, countAfterFirst)
+      const gap = stored.find(l => l.kind === 'common_gap' && l.note.includes('Hangi dosya hedefleniyor?'))
+      assert.equal(gap?.hits, 2)
       assert.ok(stored.some(l => l.kind === 'skip_pattern'))
 
       const clearLearnOut = execFileSync(
         process.execPath,
-        ['--no-warnings', REPORT_SCRIPT, 'ogren', 'temizle'],
+        ['--no-warnings', REPORT_SCRIPT, 'ogren', 'temizle', 'HEPSI'],
         { env, encoding: 'utf8' },
       )
       assert.match(clearLearnOut, /sıfırlandı|silindi/i)
@@ -132,6 +151,24 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test('formatReport no_cli sayısını gösterir', () => {
+    const text = formatReport({
+      days: 7,
+      project: null,
+      total: 2,
+      counts: { clear: 0, open: 0, bypass: 0, no_cli: 2, failed: 0 },
+      outcomes: {},
+      avgQuality: null,
+      avgImpact: null,
+      qualityDelta: null,
+      impactDelta: null,
+      topOpen: [],
+      projects: [],
+      recent: [],
+    })
+    assert.match(text, /Alt-ajan: 2/)
   })
 
   test('temizle parametresiz çalışınca yanlışlıkla silmez; temizle hepsi tüm kayıtları siler', async () => {

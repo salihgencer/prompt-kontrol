@@ -15,8 +15,9 @@ Kullanıcının isteğine göre eklenti kökündeki `scripts/toggle.mjs` veya `s
 - Açmak için (`/prompt-kontrol aç` veya `on`): `node --no-warnings scripts/toggle.mjs on`
 - Kapatmak için (`/prompt-kontrol kapat` veya `off`): `node --no-warnings scripts/toggle.mjs off`
 - Durum, CLI zinciri ve kayıt sayısı (`/prompt-kontrol durum` veya `status`): `node --no-warnings scripts/toggle.mjs status`
-- Kişisel gelişim raporu (`/prompt-kontrol rapor [gün] [--proje <yol>]`): `node --no-warnings scripts/report.mjs rapor [gün]`
-- Geçmişten kalıp öğrenme (`/prompt-kontrol ogren`, `ogren liste`, `ogren temizle`): `node --no-warnings scripts/report.mjs ogren [liste|temizle]`
+- Kişisel gelişim raporu (`/prompt-kontrol rapor [gün] [--proje <yol>]`): `node --no-warnings scripts/report.mjs rapor [gün] [--proje <yol>]`
+- Geçmişten kalıp öğrenme (`/prompt-kontrol ogren`, `ogren liste`, `ogren temizle`): `node --no-warnings scripts/report.mjs ogren [liste|temizle|proje|global]`
 - Geçmişi temizleme (`/prompt-kontrol temizle <gün|hepsi>`): `node --no-warnings scripts/report.mjs temizle <gün|hepsi>`
+  - **Güvenlik kuralı:** Kullanıcı parametre vermeden yalnızca `/prompt-kontrol temizle` yazdıysa asla kendi kendine `hepsi` ekleme; komutu parametresiz çalıştırıp kapsamı kullanıcıya sor.
 
 Not: Scriptler eklenti klasörünün kökünde yer alır (`<plugin-root>/scripts/`). Çalıştırırken mevcut çalışma dizini farklıysa bu skill dosyasının iki üst dizinindeki `scripts/` yolunu kullan.

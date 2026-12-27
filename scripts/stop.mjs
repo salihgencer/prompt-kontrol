@@ -4,12 +4,12 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { parseTranscript } from './lib/context.mjs'
+import { isTyped, parseTranscript } from './lib/context.mjs'
 import { updateReviewOutcome } from './lib/db.mjs'
 import { readTurnState, writeTurnState } from './lib/state.mjs'
 
 function inferOutcomeFromUserReply(replyText) {
-  const normalized = replyText.trim().toLowerCase()
+  const normalized = replyText.trim().toLocaleLowerCase('tr-TR')
   if (!normalized) return null
   if (normalized.includes('öneriyi uygula')) return 'accepted'
   if (normalized.includes('benimkini olduğu gibi uygula') || normalized.includes('benimkini gönder')) {
@@ -48,7 +48,7 @@ export async function handleStop(payload, env = process.env) {
 
   if (rows.length === 0) return {}
 
-  const tail = rows.slice(-10)
+  const tail = rows.slice(-12)
   const lastAssistant = [...tail].reverse().find(r => r.role === 'assistant')
   const assistantReply = lastAssistant?.text?.trim() || undefined
 
@@ -57,10 +57,23 @@ export async function handleStop(payload, env = process.env) {
 
   if (turnState.lastReviewStatus === 'open') {
     const originalTrimmed = (turnState.lastReviewPrompt || '').trim()
-    const userRows = tail.filter(r => r.role === 'user' && r.text.trim() !== '')
-    const lastUser = userRows[userRows.length - 1]
-    if (lastUser && lastUser.text.trim() !== originalTrimmed) {
-      userResponse = lastUser.text.trim()
+    const typedUsers = tail.filter(r => r.role === 'user' && r.text.trim() !== '' && isTyped(r))
+    let followUpUser
+    if (originalTrimmed) {
+      let anchorIdx = -1
+      for (let i = typedUsers.length - 1; i >= 0; i--) {
+        if (typedUsers[i].text.trim() === originalTrimmed) {
+          anchorIdx = i
+          break
+        }
+      }
+      if (anchorIdx !== -1 && anchorIdx < typedUsers.length - 1) {
+        followUpUser = typedUsers[typedUsers.length - 1]
+      }
+    }
+
+    if (followUpUser) {
+      userResponse = followUpUser.text.trim()
       outcome = inferOutcomeFromUserReply(userResponse) ?? 'custom'
     } else if (assistantReply) {
       outcome = 'completed'
