@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { collectContext } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
+import { promptMacDialog } from './lib/dialog.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import { isControlOff, readTurnState, resolveStateDir, writeTurnState } from './lib/state.mjs'
@@ -252,6 +253,145 @@ export async function handlePreInvocation(payload, env = process.env) {
   }
 
   const suggestion = isLong(text) ? '' : verdict.suggestion
+  const hasGuess = guesses(suggestion).length > 0
+  const dialog = await promptMacDialog({ verdict, suggestion, env })
+
+  if (dialog.status === 'cancel') {
+    await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider,
+        status: 'open',
+        prompt: text,
+        quality: verdict.quality,
+        impact: verdict.impact,
+        open: verdict.open,
+        suggestion,
+        hasGuesses: hasGuess,
+        latencyMs,
+        outcome: 'skipped',
+        userResponse: 'İptal',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastAskedText: trimmed,
+      lastReviewId: null,
+      lastReviewStatus: null,
+      lastReviewPrompt: null,
+    })
+    return {
+      terminationBehavior: 'terminate',
+      injectSteps: [
+        {
+          errorMessage: {
+            userMessage: 'Gönderilmedi (iptal edildi). Promptu düzenleyip tekrar gönderebilirsin.',
+          },
+        },
+      ],
+    }
+  }
+
+  if ((dialog.status === 'accept' || dialog.status === 'timeout') && suggestion !== '') {
+    const isTimeout = dialog.status === 'timeout'
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider,
+        status: 'open',
+        prompt: text,
+        quality: verdict.quality,
+        impact: verdict.impact,
+        open: verdict.open,
+        suggestion,
+        hasGuesses: hasGuess,
+        latencyMs,
+        outcome: isTimeout ? 'auto_accepted' : 'accepted',
+        userResponse: isTimeout
+          ? `(${dialog.timeoutSec} sn zaman aşımı — öneri otomatik uygulandı)`
+          : 'Öneriyi uygula',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastAskedText: null,
+      lastReviewId: reviewId,
+      lastReviewStatus: 'resolved',
+      lastReviewPrompt: text,
+    })
+
+    const quotedSuggestion = suggestion.replace(/\r?\n/g, '\n> ')
+    const badge = isTimeout
+      ? `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${dialog.timeoutSec} sn doldu, öneri otomatik uygulanıyor:\n> ${quotedSuggestion}`
+      : `Kalite ${verdict.quality} · Etki ${verdict.impact} · Öneri uygulanıyor`
+
+    const instructionParts = [
+      `[prompt-kontrol] ${
+        isTimeout
+          ? `No reply was given within ${dialog.timeoutSec} seconds, so the improved prompt below is auto-applied.`
+          : 'The user approved the improved prompt below.'
+      } Do NOT call \`ask_question\` for prompt-kontrol; execute this improved prompt directly instead of the raw user input:`,
+      suggestion,
+    ]
+    if (hasGuess) {
+      instructionParts.push(`Assumption note: ${GUESS_NOTE}`)
+    }
+    instructionParts.push(`Original user prompt for reference:\n${text}`)
+
+    return {
+      injectSteps: [
+        {
+          systemMessage: {
+            systemMessage: '',
+            metadata: { user_markdown: badge },
+          },
+        },
+        {
+          systemMessage: {
+            systemMessage: instructionParts.join('\n\n'),
+          },
+        },
+      ],
+    }
+  }
+
+  if (dialog.status === 'original' || (dialog.status === 'timeout' && suggestion === '')) {
+    const isTimeout = dialog.status === 'timeout'
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider,
+        status: 'open',
+        prompt: text,
+        quality: verdict.quality,
+        impact: verdict.impact,
+        open: verdict.open,
+        suggestion,
+        hasGuesses: hasGuess,
+        latencyMs,
+        outcome: 'original',
+        userResponse: isTimeout
+          ? `(${dialog.timeoutSec} sn zaman aşımı — özgün prompt uygulandı)`
+          : 'Benimkini uygula',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastAskedText: null,
+      lastReviewId: reviewId,
+      lastReviewStatus: 'resolved',
+      lastReviewPrompt: text,
+    })
+    return userBadge(
+      isTimeout
+        ? `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${dialog.timeoutSec} sn doldu, özgün prompt uygulanıyor`
+        : `Kalite ${verdict.quality} · Etki ${verdict.impact} · Özgün prompt uygulanıyor`,
+    )
+  }
+
   const reviewId = await recordReview(
     {
       conversationId: payload.conversationId,
@@ -263,7 +403,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       impact: verdict.impact,
       open: verdict.open,
       suggestion,
-      hasGuesses: guesses(suggestion).length > 0,
+      hasGuesses: hasGuess,
       latencyMs,
       outcome: 'unknown',
     },
