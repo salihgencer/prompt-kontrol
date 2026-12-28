@@ -53,7 +53,11 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
         process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
       `,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = {
+      PATH: binDir,
+      PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+      PROMPT_KONTROL_MODE: 'ask',
+    }
 
     try {
       await upsertLearning(
@@ -220,7 +224,11 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = {
+      PATH: binDir,
+      PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+      PROMPT_KONTROL_MODE: 'ask',
+    }
     try {
       await handlePreInvocation(
         {
@@ -289,6 +297,51 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
       const rep2 = await getReport({ days: 7 }, env)
       const staleRow = rep2.recent.find(r => r.prompt === 'eski yarım kalan istek')
       assert.equal(staleRow?.assistantReply, null)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('varsayılan auto modda outcome auto_accepted kaydedilir ve Stop asistan cevabını outcome u bozmadan ekler', async () => {
+    const sandbox = makeSandbox()
+    const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    try {
+      await handlePreInvocation(
+        {
+          conversationId: 'conv-auto-stop',
+          cwd: sandbox.projectDir,
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+          lastUserInput: 'login hatasını düzelt',
+          invocationNum: 0,
+        },
+        env,
+      )
+      fs.writeFileSync(
+        transcript,
+        [
+          JSON.stringify({ role: 'user', text: 'login hatasını düzelt' }),
+          JSON.stringify({ role: 'assistant', text: 'Öneri doğrultusunda login düzeltildi.' }),
+        ].join('\n'),
+        'utf8',
+      )
+      await handleStop(
+        {
+          conversationId: 'conv-auto-stop',
+          transcriptPath: transcript,
+          artifactDirectoryPath: sandbox.artifactDir,
+        },
+        env,
+      )
+      const rep = await getReport({ days: 7 }, env)
+      assert.equal(rep.total, 1)
+      assert.equal(rep.recent[0].outcome, 'auto_accepted')
+      assert.equal(rep.recent[0].assistantReply, 'Öneri doğrultusunda login düzeltildi.')
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(binDir, { recursive: true, force: true })

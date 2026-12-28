@@ -75,9 +75,9 @@ agy plugin install https://github.com/salihgencer/prompt-kontrol
 4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
 - **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
-- **Açık karar varsa:**
-  - **macOS masaüstünde:** 30 saniyelik yerel pencere açılır (**Öneriyi uygula** / **Benimkini uygula** / **İptal**). 30 saniye içinde yanıt verilmezse pencere kapanır ve öneri otomatik olarak uygulanır.
-  - **macOS dışı / Remote (veya `PROMPT_KONTROL_ASK_TIMEOUT_SEC=0`):** Ajan işe başlamadan Antigravity'nin native `ask_question` penceresini açar.
+- **Açık karar varsa (varsayılan `auto` modu — uygulama içi, sıfır kesinti):** Denetçi proje/sohbet bağlamına dayalı, somut hedef, kısıt ve doğrulama adımı içeren yüksek kaliteli bir öneri hazırlar. Antigravity sohbet akışında puan ve uygulanan öneri kısa bir kart olarak görünür; ajan dış pencere veya onay sorusu açmadan doğrudan iyileştirilmiş öneriyle işe koyulur. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
+- **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için özgün prompt korunur; açık noktalar ajana arka planda rehber olarak verilir.
+- **İsteğe bağlı sorarak onay modu:** Onay penceresi (`ask_question`) istersen `PROMPT_KONTROL_MODE=ask` ayarla.
 - **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`) ile tüm oturumlar için açılıp kapatılır.
 
 ### Yerel SQLite geçmişi ve gelişim takibi
@@ -90,12 +90,12 @@ Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22+ `node:s
 
 ### İsteğe bağlı ortam değişkenleri
 
+- `PROMPT_KONTROL_MODE`: Çalışma modu (`auto` varsayılan — uygulama içi otomatik uygulama; `ask` — `ask_question` ile sorarak onay).
 - `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `claude-opus-5-6` modelini değiştir.
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
 - `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.
 - `PROMPT_KONTROL_TIMEOUT_MS`: Denetçi zaman aşımı (varsayılan `20000`).
-- `PROMPT_KONTROL_ASK_TIMEOUT_SEC`: macOS yerel penceresi otomatik uygulama süresi (varsayılan `30` sn; `0` yapınca `ask_question` kullanılır).
 - `PROMPT_KONTROL_STATE_DIR`: Durum ve `history.sqlite` dizinini özelleştir (varsayılan `~/.gemini/config/prompt-kontrol`).
 
 ### Antigravity testleri

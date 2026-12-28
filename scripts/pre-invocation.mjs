@@ -5,10 +5,14 @@ import { fileURLToPath } from 'node:url'
 
 import { collectContext } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
-import { promptMacDialog } from './lib/dialog.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import { isControlOff, readTurnState, resolveStateDir, writeTurnState } from './lib/state.mjs'
+
+function resolveMode(env) {
+  const raw = (env?.PROMPT_KONTROL_MODE || 'auto').trim().toLowerCase()
+  return raw === 'ask' ? 'ask' : 'auto'
+}
 
 function writeLastError(errors, env) {
   if (!Array.isArray(errors) || errors.length === 0) return
@@ -84,14 +88,29 @@ function buildAskInstruction(verdict, suggestion, originalPrompt) {
   return parts.join('\n\n')
 }
 
-function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt) {
+function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt, mode) {
+  if (mode === 'ask') {
+    return [
+      '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
+      'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
+      'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
+      '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
+      `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`Kalite <quality> · Etki <impact> (tahmin)\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
+      `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
+      context,
+      `<prompt>\n${originalPrompt}\n</prompt>`,
+    ].join('\n\n')
+  }
+
   return [
-    '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
-    'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
+    '[prompt-kontrol] Auto-apply mode is active and no local reviewer CLI (claude, agy, codex) was found on PATH.',
+    'Before taking any other action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
     'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
     '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
-    `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`Kalite <quality> · Etki <impact> (tahmin)\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
-    `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
+    isLongPrompt
+      ? '- If `open` is non-empty, Do NOT call `ask_question` for prompt-kontrol. Start your response with `Kalite <quality> · Etki <impact> · Uzun metin olduğu için özgün prompt uygulanıyor`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.'
+      : '- If `open` is non-empty, Do NOT call `ask_question` for prompt-kontrol. Start your response with `**Prompt Kontrol** · Kalite <quality> · Etki <impact> · Öneri uygulandı` followed by a blockquote of `suggestion`, then immediately execute that improved `suggestion` directly instead of the raw user input.',
+    `Assumption note when executing any [square bracket] inference: ${GUESS_NOTE}`,
     context,
     `<prompt>\n${originalPrompt}\n</prompt>`,
   ].join('\n\n')
@@ -125,6 +144,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     return {}
   }
 
+  const mode = resolveMode(env)
   const project = payload.cwd || payload.workspacePaths?.[0] || ''
   const hadPreviousAsk = Boolean(turnState.lastAskedText)
 
@@ -152,7 +172,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     )
   }
 
-  if (turnState.lastAskedText === trimmed) {
+  if (mode === 'ask' && turnState.lastAskedText === trimmed) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
     return {}
   }
@@ -194,7 +214,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'no_cli',
       lastReviewPrompt: text,
     })
-    return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text)))
+    return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text), mode))
   }
 
   if (result.status === 'failed') {
@@ -254,47 +274,8 @@ export async function handlePreInvocation(payload, env = process.env) {
 
   const suggestion = isLong(text) ? '' : verdict.suggestion
   const hasGuess = guesses(suggestion).length > 0
-  const dialog = await promptMacDialog({ verdict, suggestion, env })
 
-  if (dialog.status === 'cancel') {
-    await recordReview(
-      {
-        conversationId: payload.conversationId,
-        project,
-        provider,
-        status: 'open',
-        prompt: text,
-        quality: verdict.quality,
-        impact: verdict.impact,
-        open: verdict.open,
-        suggestion,
-        hasGuesses: hasGuess,
-        latencyMs,
-        outcome: 'skipped',
-        userResponse: 'İptal',
-      },
-      env,
-    )
-    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-      lastAskedText: trimmed,
-      lastReviewId: null,
-      lastReviewStatus: null,
-      lastReviewPrompt: null,
-    })
-    return {
-      terminationBehavior: 'terminate',
-      injectSteps: [
-        {
-          errorMessage: {
-            userMessage: 'Gönderilmedi (iptal edildi). Promptu düzenleyip tekrar gönderebilirsin.',
-          },
-        },
-      ],
-    }
-  }
-
-  if ((dialog.status === 'accept' || dialog.status === 'timeout') && suggestion !== '') {
-    const isTimeout = dialog.status === 'timeout'
+  if (mode === 'ask') {
     const reviewId = await recordReview(
       {
         conversationId: payload.conversationId,
@@ -308,10 +289,35 @@ export async function handlePreInvocation(payload, env = process.env) {
         suggestion,
         hasGuesses: hasGuess,
         latencyMs,
-        outcome: isTimeout ? 'auto_accepted' : 'accepted',
-        userResponse: isTimeout
-          ? `(${dialog.timeoutSec} sn zaman aşımı — öneri otomatik uygulandı)`
-          : 'Öneriyi uygula',
+        outcome: 'unknown',
+      },
+      env,
+    )
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+      lastAskedText: trimmed,
+      lastReviewId: reviewId,
+      lastReviewStatus: 'open',
+      lastReviewPrompt: text,
+    })
+    return hiddenInstruction(buildAskInstruction(verdict, suggestion, text))
+  }
+
+  if (suggestion !== '') {
+    const reviewId = await recordReview(
+      {
+        conversationId: payload.conversationId,
+        project,
+        provider,
+        status: 'open',
+        prompt: text,
+        quality: verdict.quality,
+        impact: verdict.impact,
+        open: verdict.open,
+        suggestion,
+        hasGuesses: hasGuess,
+        latencyMs,
+        outcome: 'auto_accepted',
+        userResponse: '(otomatik uygulandı)',
       },
       env,
     )
@@ -323,16 +329,13 @@ export async function handlePreInvocation(payload, env = process.env) {
     })
 
     const quotedSuggestion = suggestion.replace(/\r?\n/g, '\n> ')
-    const badge = isTimeout
-      ? `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${dialog.timeoutSec} sn doldu, öneri otomatik uygulanıyor:\n> ${quotedSuggestion}`
-      : `Kalite ${verdict.quality} · Etki ${verdict.impact} · Öneri uygulanıyor`
+    const badge = [
+      `**Prompt Kontrol** · Kalite ${verdict.quality} · Etki ${verdict.impact} · Öneri uygulandı${hasGuess ? ' (`[ ]` varsayım)' : ''}`,
+      `> ${quotedSuggestion}`,
+    ].join('\n')
 
     const instructionParts = [
-      `[prompt-kontrol] ${
-        isTimeout
-          ? `No reply was given within ${dialog.timeoutSec} seconds, so the improved prompt below is auto-applied.`
-          : 'The user approved the improved prompt below.'
-      } Do NOT call \`ask_question\` for prompt-kontrol; execute this improved prompt directly instead of the raw user input:`,
+      '[prompt-kontrol] Auto-apply mode is active. Do NOT call `ask_question` for prompt-kontrol; execute this improved prompt directly instead of the raw user input:',
       suggestion,
     ]
     if (hasGuess) {
@@ -357,41 +360,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     }
   }
 
-  if (dialog.status === 'original' || (dialog.status === 'timeout' && suggestion === '')) {
-    const isTimeout = dialog.status === 'timeout'
-    const reviewId = await recordReview(
-      {
-        conversationId: payload.conversationId,
-        project,
-        provider,
-        status: 'open',
-        prompt: text,
-        quality: verdict.quality,
-        impact: verdict.impact,
-        open: verdict.open,
-        suggestion,
-        hasGuesses: hasGuess,
-        latencyMs,
-        outcome: 'original',
-        userResponse: isTimeout
-          ? `(${dialog.timeoutSec} sn zaman aşımı — özgün prompt uygulandı)`
-          : 'Benimkini uygula',
-      },
-      env,
-    )
-    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-      lastAskedText: null,
-      lastReviewId: reviewId,
-      lastReviewStatus: 'resolved',
-      lastReviewPrompt: text,
-    })
-    return userBadge(
-      isTimeout
-        ? `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${dialog.timeoutSec} sn doldu, özgün prompt uygulanıyor`
-        : `Kalite ${verdict.quality} · Etki ${verdict.impact} · Özgün prompt uygulanıyor`,
-    )
-  }
-
+  // Long prompt (>2000 chars or <pasted_content): preserve raw prompt, pass open considerations as non-blocking guidance.
   const reviewId = await recordReview(
     {
       conversationId: payload.conversationId,
@@ -402,20 +371,42 @@ export async function handlePreInvocation(payload, env = process.env) {
       quality: verdict.quality,
       impact: verdict.impact,
       open: verdict.open,
-      suggestion,
-      hasGuesses: hasGuess,
+      suggestion: '',
+      hasGuesses: false,
       latencyMs,
-      outcome: 'unknown',
+      outcome: 'original',
+      userResponse: '(uzun metin — özgün prompt uygulandı)',
     },
     env,
   )
   writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-    lastAskedText: trimmed,
+    lastAskedText: null,
     lastReviewId: reviewId,
-    lastReviewStatus: 'open',
+    lastReviewStatus: 'resolved',
     lastReviewPrompt: text,
   })
-  return hiddenInstruction(buildAskInstruction(verdict, suggestion, text))
+
+  const openList = verdict.open.map(item => `- ${item}`).join('\n')
+  return {
+    injectSteps: [
+      {
+        systemMessage: {
+          systemMessage: '',
+          metadata: {
+            user_markdown: `Kalite ${verdict.quality} · Etki ${verdict.impact} · Uzun metin olduğu için özgün prompt uygulanıyor`,
+          },
+        },
+      },
+      {
+        systemMessage: {
+          systemMessage: [
+            '[prompt-kontrol] Auto-apply mode is active for a long prompt (not rewritten to preserve pasted details). Do NOT call `ask_question` for prompt-kontrol; execute the original prompt directly while resolving these open considerations sensibly from the repository and context:',
+            openList,
+          ].join('\n\n'),
+        },
+      },
+    ],
+  }
 }
 
 async function readStdin() {

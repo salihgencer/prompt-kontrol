@@ -145,13 +145,41 @@ describe('handlePreInvocation', () => {
     }
   })
 
-  test('açık karar ve tahmin varsa ask_question + GUESS_NOTE enjekte edilir; aynı metin tekrar sorulmaz', async () => {
+  test('varsayılan auto modda açık karar varsa dış pencere/ask_question açmadan öneriyi doğrudan uygular ve sohbette gösterir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
     })
     try {
       const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const res = await handlePreInvocation(basePayload(sandbox), env)
+      assert.equal(res.injectSteps?.length, 2)
+      const badge = res.injectSteps[0].systemMessage.metadata.user_markdown
+      assert.ok(badge.includes('Kalite 30'))
+      assert.ok(badge.includes('Etki 40'))
+      assert.ok(badge.includes(OPEN_GUESSED.suggestion))
+
+      const hidden = res.injectSteps[1].systemMessage.systemMessage
+      assert.ok(hidden.includes(OPEN_GUESSED.suggestion))
+      assert.ok(hidden.includes('Do NOT call `ask_question`'))
+      assert.ok(hidden.includes('square brackets'))
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('PROMPT_KONTROL_MODE=ask iken ask_question + GUESS_NOTE enjekte edilir; aynı metin tekrar sorulmaz', async () => {
+    const sandbox = makeSandbox()
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+    })
+    try {
+      const env = {
+        PATH: binDir,
+        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_MODE: 'ask',
+      }
       const first = await handlePreInvocation(basePayload(sandbox), env)
       const msg = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('Kalite 30 · Etki 40'))
@@ -173,7 +201,7 @@ describe('handlePreInvocation', () => {
     }
   })
 
-  test('uzun promptta (>2000 karakter) öneri metni gösterilmez', async () => {
+  test('uzun promptta (>2000 karakter) öneri metni gösterilmez, açık noktalar bağlam olarak verilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
@@ -183,9 +211,11 @@ describe('handlePreInvocation', () => {
         basePayload(sandbox, { lastUserInput: `bunu düzelt ${'x'.repeat(2100)}` }),
         { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
       )
-      const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
-      assert.ok(msg.includes('Hangi hata?'))
-      assert.equal(msg.includes(OPEN_GUESSED.suggestion), false)
+      const combined = (res.injectSteps ?? [])
+        .map(s => `${s.systemMessage?.systemMessage ?? ''}\n${s.systemMessage?.metadata?.user_markdown ?? ''}`)
+        .join('\n')
+      assert.ok(combined.includes('Hangi hata?'))
+      assert.equal(combined.includes(OPEN_GUESSED.suggestion), false)
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(binDir, { recursive: true, force: true })
@@ -201,7 +231,7 @@ describe('handlePreInvocation', () => {
       const res = await handlePreInvocation(basePayload(sandbox), env)
       const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('prompt-kontrol-reviewer'))
-      assert.ok(msg.includes('ask_question'))
+      assert.ok(msg.includes('Do NOT call `ask_question`'))
       assert.ok(msg.includes('KURAL: Node 22'))
 
       const again = await handlePreInvocation(basePayload(sandbox), env)
