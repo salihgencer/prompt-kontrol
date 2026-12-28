@@ -103,6 +103,8 @@ describe('review prompt & constants', () => {
   test('RULES, GUESS_NOTE ve buildReviewPrompt eksiksizdir', () => {
     assert.equal(MAX_PROMPT, 8000)
     assert.match(RULES, /Reply in the language of the prompt with JSON only/)
+    assert.match(RULES, /minimal change/i)
+    assert.match(RULES, /failing test/i)
     assert.match(GUESS_NOTE, /square brackets/)
     const built = buildReviewPrompt('<conversation>\nhi\n</conversation>', 'kısa prompt', t => t)
     assert.ok(built.includes(RULES))
