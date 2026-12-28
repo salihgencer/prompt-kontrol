@@ -15,8 +15,10 @@ const providerLine =
 
 if (action === 'status' || action === 'durum') {
   const off = isControlOff(process.env)
+  const mode = (process.env.PROMPT_KONTROL_MODE || 'auto').trim().toLowerCase() === 'ask' ? 'ask' : 'auto'
   const stats = await getStatsSummary(process.env)
   console.log(`Durum: ${off ? 'Kapalı' : 'Açık'}`)
+  console.log(`Mod: ${mode === 'ask' ? 'Sorarak onay (ask)' : 'Uygulama içi otomatik uygulama (auto)'}`)
   console.log(providerLine)
   console.log(`Geçmiş: ${stats.total} kayıt · ${stats.learnings} öğrenilmiş kural (${stats.backend})`)
   try {
