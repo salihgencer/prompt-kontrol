@@ -13,13 +13,14 @@ Ask only: given this context, which decision that would materially change what t
 
 Reply in the language of the prompt with JSON only:
 {"open":["max 3, each one short question; [] if nothing material is open"],"quality":0-100,"impact":0-100,"suggestion":"..."}
-quality = how fully prompt plus context determine the work (open=[] means 80 or more). impact = estimated chance the agent gets it right first try. suggestion = "" if open is []. Otherwise the developer's own prompt, ready to send, with every open point answered:
+quality = how fully prompt plus context determine the work (open=[] means 80 or more). impact = estimated chance the agent gets it right first try. suggestion = "" if open is []. Otherwise the developer's own prompt, ready to send, with every open point answered except a missing amount of money:
 - Where the context settles a point, state it plainly.
 - Where it does not, write your single most likely concrete answer in [square brackets], so the developer can correct it. Never leave a blank or merely name what is missing, as [error message] or [file name] would. Between offered options, pick the one the agent recommended, else the likelier one.
 - End with one short sentence on how the agent can check the result, such as a test to run or what should be seen on screen, in [square brackets] too unless the developer or the project rules already said it.
 - The check must be read-only or local. Never suggest a step that places an order, takes a payment, sends mail or messages, writes to a database, deploys, pushes or touches production, unless the developer asked for exactly that. A rules file marked "ortası çıkarıldı" was cut: do not read a missing warning as permission.
 - When the developer half-describes a concept that one established engineering term names exactly, and the term changes what the agent builds or checks, add the term in [square brackets] right after their own words, such as "undo it if it breaks [rollback]". When the check you add has such a name, use it too: a test that keeps a fixed bug from coming back, or a quick look at the main pages after a release, has one. Only name what is already there: never add a technique, tool or work they did not ask for, and add no term when their words are already exact or no single term fits.
 - Never use a bracketed guess to grant an approval or to widen the scope. An open approval stays in "open", unanswered in the suggestion.
+- Never make up a price, fee, discount, tax or commission rate, or any other amount of money that neither the developer nor the context gave: not in brackets, not as a default, not relative to the current value. It stays in "open", and the suggestion tells the agent to show the current value, if there is one, and ask for the new one before setting it. Example figures inside a test are fine.
 - Everything you add that neither the developer nor the context said goes in brackets, scope limits included; the developer's own words stay outside them. Add nothing beyond the open points, the check and such a term. Keep the developer's intent, scope and voice; at most 5 sentences.`
 
 const SCHEMA = {

@@ -6,6 +6,8 @@ Claude Code'a veya [Antigravity'ye](#antigravity) yazdığın promptu sohbet ba�
 
 Bir kavramı adını koymadan anlattıysan öneri teknik terimini de ekler: "dosyalar kullanıcıya en yakın sunucudan gelsin `[CDN]`". Denetçinin eklediği kontrolün yerleşik bir adı varsa (ör. regresyon testi, smoke test) onu da yazar. Terim yalnız zaten öneri çıkan mesajlarda ve işi etkiliyorsa eklenir; net bir mesaj terim eksik diye durdurulmaz.
 
+Fiyat, indirim, vergi, komisyon gibi para değerleri tahmin edilmez. Söylemediysen öneri ajana mevcut değeri göstermesini ve yenisini sana sormasını yazar; Antigravity'de otomatik uygulama açık olsa da önce sana sorulur.
+
 ## Kurulum
 
 Bu bölüm Claude Code içindir; Antigravity kurulumu [aşağıda](#antigravity).
