@@ -29,7 +29,9 @@ claude plugin marketplace update prompt-kontrol-yerel
 claude plugin update prompt-kontrol@prompt-kontrol-yerel
 ```
 
-Sonra açık Claude Code oturumlarını yeniden başlat. Kurulu sürümü `claude plugin list` gösterir.
+Sonra açık oturumlarda `/reload-plugins` yaz veya oturumu yeniden başlat. Kurulu sürümü `claude plugin list` gösterir.
+
+Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak için `/plugin` → **Marketplaces** → `prompt-kontrol-yerel` → otomatik güncelleme. Açıkken `main`'e giren yeni sürüm sana sorulmadan kurulur ([ayrıntı](https://code.claude.com/docs/en/plugins/loading.md#when-auto-update-runs)).
 
 ## Kullanım
 
@@ -62,6 +64,8 @@ claude plugin validate ./claude-code
 claude --plugin-dir ./claude-code
 ```
 
+Yeni sürüm yayınlarken `claude-code/.claude-plugin/plugin.json` ve `.antigravity-plugin/plugin.json` içindeki `version` değerini birlikte artır. Sürüm aynı kalırsa Claude Code kullanıcıları değişikliği almaz.
+
 Denetçinin talimatı `claude-code/hooks/reviewer.ts` dosyasındaki `RULES` bölümündedir.
 
 Kaldırmak için: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
@@ -83,7 +87,7 @@ GitHub üzerinden kurmak için:
 agy plugin install https://github.com/salihgencer/prompt-kontrol
 ```
 
-Güncellemek için aynı komutu yeniden çalıştır; eski kurulumun üzerine yazar. Yeni komutların tanınması için Antigravity'yi yeniden başlat.
+Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; eski kurulumun üzerine yazar. Yeni komutların tanınması için Antigravity'yi yeniden başlat.
 
 ### Nasıl çalışır?
 
