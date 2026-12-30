@@ -114,21 +114,60 @@ function parseTranscriptRow(entry) {
   return null
 }
 
-export function parseTranscript(jsonl) {
-  if (!jsonl) return []
-  const rows = []
-  for (const line of jsonl.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
+function parseLines(jsonl) {
+  return jsonl.split(/\r?\n/).flatMap(line => {
     try {
-      const parsed = JSON.parse(trimmed)
-      const row = parseTranscriptRow(parsed)
-      if (row) rows.push(row)
+      const entry = JSON.parse(line)
+      return entry && typeof entry === 'object' ? [entry] : []
     } catch {
-      // Skip partial or malformed JSONL entries.
+      return [] // Partial or malformed line.
     }
+  })
+}
+
+/** Antigravity's steps from the person's last message on, that message first. */
+function stepsOfLastMessage(jsonl) {
+  const steps = parseLines(jsonl)
+  const start = steps.findLastIndex(step => step.type === 'USER_INPUT')
+  return start === -1 ? [] : steps.slice(start)
+}
+
+/**
+ * The person's last message when the agent has already worked on it, else null.
+ * A finished background task starts a turn too, and hands the hook that same
+ * message again.
+ */
+export function answeredMessage(jsonl) {
+  const [message, ...later] = stepsOfLastMessage(jsonl)
+  return later.some(step => step.type === 'PLANNER_RESPONSE')
+    ? (parseAntigravityStep(message)?.text ?? '')
+    : null
+}
+
+/** Whether the person's last message is `text` and carries an image or a document. Dictation (audio) comes as text. */
+export function hasAttachment(jsonl, text) {
+  const [message] = stepsOfLastMessage(jsonl)
+  const isAttached = message?.media?.some(item => !String(item.mime_type).startsWith('audio/')) ?? false
+  return isAttached && parseAntigravityStep(message)?.text === text
+}
+
+/** The first answer to the agent's `ask_question` that `isOurs` accepts, since the last message; '' when it was cancelled. */
+export function answerToQuestion(jsonl, isOurs) {
+  const steps = stepsOfLastMessage(jsonl)
+  const asked = steps.findIndex(step =>
+    step.tool_calls?.some(call => call.name === 'ask_question' && isOurs(JSON.stringify(call.args))),
+  )
+  if (asked === -1) return null
+  for (const step of steps.slice(asked + 1)) {
+    const answer = step.type === 'GENERIC' && /^A1: *(.+)$/m.exec(String(step.content))
+    if (answer) return answer[1].replace(/^\(Recommended\) */, '').trim()
+    if (step.type === 'GENERIC' && step.content === 'Step was canceled') return ''
   }
-  return rows
+  return null
+}
+
+export function parseTranscript(jsonl) {
+  return jsonl ? parseLines(jsonl).map(parseTranscriptRow).filter(Boolean) : []
 }
 
 function isSameRequest(row, firstRequest) {

@@ -247,6 +247,82 @@ describe('handlePreInvocation', () => {
     }
   })
 
+  test('ajanın kendi başlattığı turda eski mesaj yeniden kontrol edilmez, yeni mesaj edilir', async () => {
+    const sandbox = makeSandbox()
+    const calls = path.join(sandbox.base, 'calls')
+    const binDir = makeFakeBinDir({
+      agy: `require('node:fs').appendFileSync(${JSON.stringify(calls)}, 'x'); process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+    })
+    const step = (type, content) => JSON.stringify({ step_index: 1, source: 'MODEL', type, status: 'DONE', content })
+    const asked = text => step('USER_INPUT', `<USER_REQUEST>\n${text}\n</USER_REQUEST>`)
+    const write = (...lines) => fs.writeFileSync(basePayload(sandbox).transcriptPath, lines.join('\n'))
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+    const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
+    const count = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').length : 0)
+    try {
+      write(asked('mail attım'))
+      assert.ok((await run('mail attım')).injectSteps)
+      assert.equal(count(), 1)
+
+      // Arka plan işi bitti: ajan cevap vermişti, kişi yeni bir şey yazmadı.
+      write(asked('mail attım'), step('PLANNER_RESPONSE', 'Tamam.'), step('SYSTEM_MESSAGE', 'görev bitti'))
+      assert.deepEqual(await run('mail attım'), {})
+      assert.equal(count(), 1)
+
+      // Yeni mesaj, dosyaya daha yazılmamış olsa da kontrol edilir.
+      assert.ok((await run('şimdi raporu düzelt')).injectSteps)
+      write(asked('mail attım'), step('PLANNER_RESPONSE', 'Tamam.'), asked('mail attım'))
+      assert.ok((await run('mail attım')).injectSteps)
+      assert.equal(count(), 3)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('görselli mesaj kontrol edilmez, sesle yazılan edilir', async () => {
+    const sandbox = makeSandbox()
+    const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})` })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
+    const write = media =>
+      fs.writeFileSync(
+        basePayload(sandbox).transcriptPath,
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\nbunu düzelt\n</USER_REQUEST>', media }),
+      )
+    try {
+      for (const text of ['/var/folders/ab/T/clipboard.png', '/var/folders/ab/T/clipboard.png bunu düzelt', "şuna bak '/Users/ada/Ekran Resmi.JPG'"]) {
+        assert.deepEqual(await run(text), {}, text)
+      }
+      write([{ mime_type: 'image/png', uri: 'x' }])
+      assert.deepEqual(await run('bunu düzelt'), {})
+
+      // Sesle yazdırılan mesajın metni vardır.
+      write([{ mime_type: 'audio/wav', uri: 'x' }])
+      assert.ok((await run('bunu düzelt')).injectSteps)
+      assert.ok((await run('logo.png dosyasını assets altına taşı')).injectSteps)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('dosya yoluyla başlayan mesaj komut sayılmaz', async () => {
+    const sandbox = makeSandbox()
+    const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})` })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
+    try {
+      assert.ok((await run('/Users/ada/not.md dosyasını incele')).injectSteps)
+      for (const command of ['/prompt-kontrol', '/prompt-kontrol oto aç', '/eklenti:komut docs/a.md']) {
+        assert.deepEqual(await run(command), {}, command)
+      }
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
   test('oto aç/kapat modu kalıcı değiştirir, kontrolü kapatıp açmak modu bozmaz, ortam değişkeni önceliklidir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
