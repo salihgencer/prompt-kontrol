@@ -27,6 +27,49 @@ describe('shorten', () => {
   })
 })
 
+/** Bir Antigravity transcript.jsonl adımı; alanlar gerçek dosyadan alındı. */
+const step = (type, source, extra) =>
+  JSON.stringify({ step_index: 1, source, type, status: 'DONE', created_at: '2026-12-30T11:02:54Z', ...extra })
+const request = text =>
+  `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nsaat\n</ADDITIONAL_METADATA>`
+
+describe('Antigravity transcript biçimi', () => {
+  const lines = [
+    step('USER_INPUT', 'USER_EXPLICIT', { content: request('hook bağla') }),
+    step('PLANNER_RESPONSE', 'MODEL', { thinking: 'gizli', tool_calls: [{}] }),
+    step('GENERIC', 'MODEL', { content: 'araç çıktısı' }),
+    step('SYSTEM_MESSAGE', 'SYSTEM', { content: 'sistem' }),
+    step('PLANNER_RESPONSE', 'MODEL', { content: 'Uygunsa onay verin, bağlayayım.', thinking: 'gizli' }),
+    step('USER_INPUT', 'USER_EXPLICIT', { content: request('uygun onay veriyorum') }),
+  ].join('\n')
+
+  test('yalnız kişinin ve asistanın sözleri okunur', () => {
+    assert.deepEqual(parseTranscript(lines), [
+      user('hook bağla'),
+      assistant('Uygunsa onay verin, bağlayayım.'),
+      user('uygun onay veriyorum'),
+    ])
+  })
+
+  test('kısa bir onayda denetçi neyin onaylandığını görür; okunamayan sohbet yeni oturum sayılmaz', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-agy-transcript-'))
+    const transcriptPath = path.join(dir, 'transcript.jsonl')
+    try {
+      fs.writeFileSync(transcriptPath, lines)
+      const context = await collectContext({ transcriptPath, currentPrompt: 'uygun onay veriyorum' })
+      assert.ok(context.includes('assistant: Uygunsa onay verin, bağlayayım.'))
+      assert.equal(context.includes('uygun onay veriyorum'), false)
+
+      fs.writeFileSync(transcriptPath, '{"bilinmeyen":"biçim"}')
+      const unknown = await collectContext({ transcriptPath, currentPrompt: 'x' })
+      assert.ok(unknown.includes('okunamadı'))
+      assert.equal(unknown.includes('yeni oturum'), false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('packConversation', () => {
   test('iletiler sırayla yazılır, boş olanlar atılır', () => {
     assert.equal(
