@@ -40,7 +40,7 @@ test('isLong uzun metni ve yapıştırmayı ayırır', () => {
 })
 
 describe('parseVerdict', () => {
-  const good = { open: ['A mı, B mi?'], quality: 30, impact: 45, suggestion: "A'yı uygula" }
+  const good = { open: ['A mı, B mi?'], quality: 30, impact: 45, risky: false, suggestion: "A'yı uygula" }
 
   test('düz ve kod bloğu içindeki JSON okunur', () => {
     expect(parseVerdict(JSON.stringify(good))).toEqual(good)
@@ -50,6 +50,11 @@ describe('parseVerdict', () => {
     expect(
       parseVerdict(JSON.stringify({ ...good, quality: 140, impact: -3, open: ['1', '2', '3', '4'] })),
     ).toEqual({ ...good, quality: 100, impact: 0, open: ['1', '2', '3'] })
+  })
+  test('risk bilgisi yoksa veya bozuksa riskli sayılır', () => {
+    for (const risky of [undefined, null, 'false', 0, true]) {
+      expect(parseVerdict(JSON.stringify({ ...good, risky }))?.risky).toBe(true)
+    }
   })
   test('boş açık noktalar atılır', () => {
     expect(parseVerdict(JSON.stringify({ ...good, open: ['', '  '] }))?.open).toEqual([])

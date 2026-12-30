@@ -79,7 +79,7 @@ describe('Antigravity plugin manifest & components', () => {
       assert.equal(ruleOf(rel), first, rel)
     }
     // Otomatik modda da sorulsun.
-    for (const rel of ['scripts/lib/rules.mjs', 'agents/prompt-kontrol-reviewer.md']) {
+    for (const rel of ['scripts/lib/rules.mjs', 'claude-code/hooks/reviewer.ts', 'agents/prompt-kontrol-reviewer.md']) {
       assert.match(readText(rel), /or when an amount of money is still open; else false/, rel)
     }
   })

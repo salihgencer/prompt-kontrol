@@ -2,6 +2,8 @@ export type Verdict = {
   open: string[]
   quality: number
   impact: number
+  /** Whether acting on a guess could do harm; the timed question never applies then. */
+  risky: boolean
   suggestion: string
 }
 
@@ -53,6 +55,7 @@ export function parseVerdict(text: string): Verdict | null {
       .slice(0, MAX_OPEN),
     quality,
     impact,
+    risky: raw.risky !== false,
     suggestion: typeof raw.suggestion === 'string' ? raw.suggestion.trim() : '',
   }
 }

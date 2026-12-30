@@ -4,6 +4,7 @@ import { collectContext } from './context'
 import { review, withLimit } from './reviewer'
 import { guesses, isLong, stripBypass } from './rules'
 import type { Verdict } from './rules'
+import { ADD_DETAIL, askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 
 const SEND_SUGGESTION = 'Öneriyi gönder'
 const EDIT_SUGGESTION = 'Öneriyi satıra al'
@@ -13,6 +14,10 @@ const EDIT_MINE = 'Düzenleyeyim'
 /** Read by Claude beside the prompt, so a guess is not taken for the person's word. */
 const GUESS_NOTE =
   'Text in [square brackets] in this prompt was guessed by a prompt checker; the user saw it and left it in. Treat it as an assumption: if the project contradicts it, go by what you find and tell the user.'
+
+/** In its place when the time ran out: nobody saw the guesses, let alone agreed. */
+const TIME_UP_NOTE =
+  'A prompt checker rewrote this prompt and sent it because the user did not answer in time. The user has not confirmed it: treat text in [square brackets] as a guess, go by what you find in the project, and take nothing here as approval for a step that cannot be undone.'
 
 const TIME_LIMIT_MS = 10_000
 const BOX_TRIES = 20
@@ -46,15 +51,18 @@ async function check($: EngineInterface, text: string): Promise<Verdict | null> 
   return verdict
 }
 
+function optionsFor(suggestion: string): string[] {
+  if (suggestion === '') return [SEND_MINE, EDIT_MINE]
+
+  return guesses(suggestion).length > 0
+    ? [EDIT_SUGGESTION, SEND_SUGGESTION, SEND_MINE]
+    : [SEND_SUGGESTION, EDIT_SUGGESTION, SEND_MINE]
+}
+
 /** The label picked, free text, or null when the person dismissed the dialog. */
 async function ask($: EngineInterface, verdict: Verdict, suggestion: string): Promise<string | null> {
   const hasGuess = guesses(suggestion).length > 0
-  const options =
-    suggestion === ''
-      ? [SEND_MINE, EDIT_MINE]
-      : hasGuess
-        ? [EDIT_SUGGESTION, SEND_SUGGESTION, SEND_MINE]
-        : [SEND_SUGGESTION, EDIT_SUGGESTION, SEND_MINE]
+  const options = optionsFor(suggestion)
   const question = [
     `Kalite ${verdict.quality} · Etki ${verdict.impact} (tahmin)`,
     `Açık kalan:\n${verdict.open.map(one => `- ${one}`).join('\n')}`,
@@ -107,6 +115,8 @@ function withNote(e: PromptSubmitInput, text: string, suggestion: string): Promp
 }
 
 export const register: Register = on => {
+  registerTimed(on)
+
   /** The suggestion now in the box: the next prompt is its edit, not checked again. */
   let editing: string | null = null
   /** What went back to the box on Esc: sent again unchanged, it goes through. */
@@ -116,12 +126,15 @@ export const register: Register = on => {
     await $.command.register({
       name: 'prompt-kontrol',
       description: 'Göndermeden önceki prompt kontrolünü açar veya kapatır',
+      argumentHint: '[süre 30|kapat]',
     })
 
     return next(e)
   })
 
-  on('command.run', { command: 'prompt-kontrol' }, async $ => {
+  on('command.run', { command: 'prompt-kontrol' }, async ($, e) => {
+    if (e.args.trim() !== '') return { text: await runWaitCommand($, e.args) }
+
     const isOff = (await $.store.get('off')) === true
     await $.store.set('off', !isOff)
 
@@ -149,7 +162,32 @@ export const register: Register = on => {
     if (verdict === null) return next(e)
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
-    const answer = await ask($, verdict, suggestion)
+    const seconds = verdict.risky || suggestion === '' ? 0 : await waitSeconds($)
+    const timed =
+      seconds === 0
+        ? null
+        : await askTimed(
+            $,
+            {
+              score: `Kalite ${verdict.quality} · Etki ${verdict.impact} (tahmin)`,
+              open: verdict.open,
+              suggestion,
+              hasGuess: guesses(suggestion).length > 0,
+              options: [...optionsFor(suggestion), ADD_DETAIL],
+            },
+            seconds,
+          )
+    if (timed?.kind === 'time-up') {
+      $.ui.log(`${seconds} saniye cevap gelmediği için öneri gönderildi. Senin yazdığın: ${e.text}`)
+      return next({ ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE] })
+    }
+
+    const isAsked = timed !== null && !(timed.kind === 'picked' && timed.label === ADD_DETAIL)
+    const answer = !isAsked
+      ? await ask($, verdict, suggestion)
+      : timed.kind === 'picked'
+        ? timed.label
+        : null
 
     if (answer === SEND_MINE) return next(e)
     if (answer === SEND_SUGGESTION) return next(withNote(e, suggestion, suggestion))
