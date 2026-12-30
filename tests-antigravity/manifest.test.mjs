@@ -57,6 +57,20 @@ describe('Antigravity plugin manifest & components', () => {
     assert.ok(body.includes('Reply in the language of the prompt with JSON only'))
   })
 
+  test('teknik terim kuralı denetçi talimatının üç kopyasında da aynıdır', () => {
+    const copies = ['scripts/lib/rules.mjs', 'claude-code/hooks/reviewer.ts', 'agents/prompt-kontrol-reviewer.md'].map(
+      rel => [rel, readText(rel).replaceAll('`', '')],
+    )
+    const ruleOf = body => /^- When the developer half-describes .*$/m.exec(body)?.[0]
+    const [, first] = copies[0]
+    assert.ok(ruleOf(first))
+    for (const [rel, body] of copies) {
+      assert.equal(ruleOf(body), ruleOf(first), rel)
+      // Terim eksik diye net bir mesaj durdurulmaz.
+      assert.match(body, /A missing way to check the result or an unnamed technical term is never an open point/, rel)
+    }
+  })
+
   test('skills/prompt-kontrol/SKILL.md doğru frontmatter ile toggle ve rapor komutlarını içerir', () => {
     const body = readText('skills/prompt-kontrol/SKILL.md')
     const fm = parseFrontmatter(body)

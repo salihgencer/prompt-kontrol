@@ -4,6 +4,8 @@ Claude Code'a veya [Antigravity'ye](#antigravity) yazdığın promptu sohbet ba�
 
 Öneride `[köşeli parantez]` içindekiler denetçinin tahminidir: yanlışsa değiştir, doğruysa öyle bırak.
 
+Bir kavramı adını koymadan anlattıysan öneri teknik terimini de ekler: "dosyalar kullanıcıya en yakın sunucudan gelsin `[CDN]`". Terim yalnız zaten öneri çıkan mesajlarda ve işi etkiliyorsa eklenir; net bir mesaj terim eksik diye durdurulmaz.
+
 ## Kurulum
 
 Bu bölüm Claude Code içindir; Antigravity kurulumu [aşağıda](#antigravity).
@@ -66,7 +68,7 @@ claude --plugin-dir ./claude-code
 
 Yeni sürüm yayınlarken `claude-code/.claude-plugin/plugin.json` ve `.antigravity-plugin/plugin.json` içindeki `version` değerini birlikte artır. Sürüm aynı kalırsa Claude Code kullanıcıları değişikliği almaz.
 
-Denetçinin talimatı `claude-code/hooks/reviewer.ts` dosyasındaki `RULES` bölümündedir.
+Denetçinin talimatı üç yerdedir: `claude-code/hooks/reviewer.ts` (Claude Code), `scripts/lib/rules.mjs` ve `agents/prompt-kontrol-reviewer.md` (Antigravity). Ortak kuralı üçünde birlikte değiştir.
 
 Kaldırmak için: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
 
