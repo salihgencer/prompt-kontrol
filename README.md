@@ -1,10 +1,12 @@
 # prompt-kontrol
 
-Claude Code satırına yazdığın promptu göndermeden önce sohbet bağlamıyla kontrol eden bir mod. Açık bir karar kaldıysa kalite ve etki puanını, eksikleri ve daha iyi bir hali gösterir. Her şey netse prompt yaklaşık 1 saniyede gider, puan sağ altta kısaca görünür.
+Claude Code'a veya [Antigravity'ye](#antigravity) yazdığın promptu sohbet bağlamıyla kontrol eden bir eklenti. Açık bir karar kaldıysa kalite ve etki puanını, eksikleri ve daha iyi bir hali gösterir, seçimi sana bırakır. Her şey netse prompt birkaç saniyede gider, puan kısaca görünür.
 
-Öneride `[köşeli parantez]` içindekiler Claude'un tahminidir: yanlışsa değiştir, doğruysa öyle bırak.
+Öneride `[köşeli parantez]` içindekiler denetçinin tahminidir: yanlışsa değiştir, doğruysa öyle bırak.
 
 ## Kurulum
+
+Bu bölüm Claude Code içindir; Antigravity kurulumu [aşağıda](#antigravity).
 
 Claude Code satırına yaz:
 
@@ -18,7 +20,16 @@ Kaynağı eklemek için `y`, sonra kapsam olarak kullanıcıyı seç. Terminalde
 claude plugin install prompt-kontrol --marketplace salihgencer/prompt-kontrol
 ```
 
-Güncel bir Claude Code gerekir (2.1.357 ile denendi).
+Güncel bir Claude Code gerekir (macOS'ta 2.1.358 ile denendi, Windows'ta henüz doğrulanmadı).
+
+### Güncelleme
+
+```bash
+claude plugin marketplace update prompt-kontrol-yerel
+claude plugin update prompt-kontrol@prompt-kontrol-yerel
+```
+
+Sonra açık Claude Code oturumlarını yeniden başlat. Kurulu sürümü `claude plugin list` gösterir.
 
 ## Kullanım
 
@@ -32,7 +43,7 @@ Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırk
 
 ## Bilmen gerekenler
 
-- Bu bölüm Claude Code içindir; Antigravity'de bilginin nereye gittiği aşağıda yazar.
+- Bilgi akışı Claude Code içindir; Antigravity'de bilginin nereye gittiği aşağıda yazar.
 - Kontrolü Sonnet yapar, oturumundaki Claude hesabıyla. Her kontrol kotandan biraz harcar.
 - Denetçiye giden bilgi: promptun, sohbetin ilk isteği ve son mesajları, kural dosyaların, dalın adı ve değişen dosyaların adları. Başka dosyaların içi okunmaz, başka bir servise bir şey gönderilmez.
 - Etki puanı bir tahmindir, ölçüm değildir.
@@ -72,6 +83,8 @@ GitHub üzerinden kurmak için:
 agy plugin install https://github.com/salihgencer/prompt-kontrol
 ```
 
+Güncellemek için aynı komutu yeniden çalıştır; eski kurulumun üzerine yazar. Yeni komutların tanınması için Antigravity'yi yeniden başlat.
+
 ### Nasıl çalışır?
 
 `PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe):
@@ -81,16 +94,18 @@ agy plugin install https://github.com/salihgencer/prompt-kontrol
 3. **`codex`** — `codex exec --ephemeral --skip-git-repo-check -s read-only -`
 4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
+Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesini kullanır. `agy` denediğimiz makinede 40 saniyeden uzun sürdüğü için bu süreye sığmadı. `claude` kurulu değilse ve "Prompt kontrol edilemedi" görüyorsan, `codex` kuruluysa `PROMPT_KONTROL_PROVIDER=codex` ayarla. Hiçbiri yetişmezse prompt olduğu gibi gider; nedeni `/prompt-kontrol durum` gösterir.
+
 - **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
-- **Açık karar varsa (varsayılan):** Ajandan işe başlamadan önce sana sorması istenir: puan, açık noktalar ve öneri görünür; öneriyi mi kendi promptunu mu uygulayacağını sen seçersin.
+- **Açık karar varsa (varsayılan):** Ajandan işe başlamadan önce sana sorması istenir: puan, açık noktalar ve öneri görünür; öneriyi mi kendi promptunu mu uygulayacağını sen seçersin. Soruyu ajan sorar; Claude Code'daki pencere gibi kesin bir engel değildir.
 - **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. Silme, veritabanına yazma, canlı ortam, push, ödeme veya mail içerebilecek açık kararlar bu modda da sorulur; riski denetçi değerlendirir. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
 - **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir.
 - **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`) ile tüm oturumlar için açılıp kapatılır.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`) ile tüm oturumlar için yönetilir.
 
 ### Yerel SQLite geçmişi ve gelişim takibi
 
-Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
+Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22.13+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
 
 Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `ghp_…`, özel anahtarlar) `[gizlendi]` olur. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
 
@@ -106,7 +121,7 @@ Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=�
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `sonnet` modelini değiştir (ör. `claude-opus-5-6`).
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
 - `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.
-- `PROMPT_KONTROL_TIMEOUT_MS`: Denetçi zaman aşımı (varsayılan `20000`).
+- `PROMPT_KONTROL_TIMEOUT_MS`: Denetçinin toplam süresi, milisaniye (varsayılan `20000`). Hook 25 saniyede kesildiği için 22000'in üstüne çıkarma.
 - `PROMPT_KONTROL_STATE_DIR`: Durum ve `history.sqlite` dizinini özelleştir (varsayılan `~/.gemini/config/prompt-kontrol`).
 
 ### Antigravity testleri
@@ -114,5 +129,3 @@ Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=�
 ```bash
 node --no-warnings --test tests-antigravity/*.test.mjs
 ```
-
-
