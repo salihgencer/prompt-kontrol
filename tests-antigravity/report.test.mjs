@@ -118,9 +118,15 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
 
       const distilled = await distillLearnings({ project: '/work/demo', env })
       assert.ok(distilled.saved.length >= 2)
-      const countAfterFirst = (await listLearnings('/work/demo', env)).length
+      const afterFirst = await listLearnings('/work/demo', env)
+      const countAfterFirst = afterFirst.length
 
-      // Adding one more occurrence and re-running ogren should increment hits, NOT create duplicate rows
+      // Aynı kayıtları yeniden taramak yeni bir tekrar değildir.
+      await distillLearnings({ project: '/work/demo', env })
+      const hitsOf = rows => rows.map(l => `${l.note}: ${l.hits}`).sort()
+      assert.deepEqual(hitsOf(await listLearnings('/work/demo', env)), hitsOf(afterFirst))
+
+      // One more occurrence raises hits to the number seen, and adds no row.
       await recordReview(
         {
           project: '/work/demo',
@@ -138,7 +144,8 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
       const stored = await listLearnings('/work/demo', env)
       assert.equal(stored.length, countAfterFirst)
       const gap = stored.find(l => l.kind === 'common_gap' && l.note.includes('Hangi dosya hedefleniyor?'))
-      assert.equal(gap?.hits, 2)
+      assert.equal(gap?.hits, afterFirst.find(l => l.note === gap?.note)?.hits + 1)
+      assert.equal(gap?.hits, 3)
       assert.ok(stored.some(l => l.kind === 'skip_pattern'))
 
       const clearLearnOut = execFileSync(
