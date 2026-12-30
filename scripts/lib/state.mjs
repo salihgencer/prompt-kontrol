@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -57,6 +58,19 @@ export function resolveMode(env = process.env) {
 
 export function setMode(mode, env = process.env) {
   patchState({ mode: mode === 'auto' ? 'auto' : 'ask' }, env)
+}
+
+export function isHistoryOff(env = process.env) {
+  return readState(env).history === false
+}
+
+export function setHistoryOff(isOff, env = process.env) {
+  patchState({ history: !isOff }, env)
+}
+
+/** The turn file only has to recognize a prompt again, so it keeps no text. */
+export function hashText(text) {
+  return createHash('sha256').update(text.trim()).digest('hex')
 }
 
 function turnStatePath(artifactDir) {

@@ -5,16 +5,17 @@ import { fileURLToPath } from 'node:url'
 
 import { collectContext } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
+import { maskSecrets } from './lib/mask.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
-import { isControlOff, readTurnState, resolveMode, resolveStateDir, writeTurnState } from './lib/state.mjs'
+import { hashText, isControlOff, readTurnState, resolveMode, resolveStateDir, writeTurnState } from './lib/state.mjs'
 
 function writeLastError(errors, env) {
   if (!Array.isArray(errors) || errors.length === 0) return
   try {
     const dir = resolveStateDir(env)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const line = `${new Date().toISOString()} | ${errors.join(' ; ')}\n`
+    const line = `${new Date().toISOString()} | ${maskSecrets(errors.join(' ; '))}\n`
     fs.writeFileSync(path.join(dir, 'last-error.log'), line, { encoding: 'utf8', mode: 0o600 })
   } catch {
     // Fail open.
@@ -123,7 +124,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
         lastReviewId: null,
         lastReviewStatus: null,
-        lastReviewPrompt: null,
+        lastReviewHash: null,
       })
     }
   }
@@ -142,7 +143,7 @@ export async function handlePreInvocation(payload, env = process.env) {
 
   const mode = resolveMode(env)
   const project = payload.cwd || payload.workspacePaths?.[0] || ''
-  const hadPreviousAsk = Boolean(turnState.lastAskedText)
+  const hadPreviousAsk = Boolean(turnState.lastAskedHash)
 
   const { text, bypass } = stripBypass(rawInput)
   if (bypass) {
@@ -158,23 +159,23 @@ export async function handlePreInvocation(payload, env = process.env) {
       env,
     )
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-      lastAskedText: null,
+      lastAskedHash: null,
       lastReviewId: reviewId,
       lastReviewStatus: 'bypass',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
     return hiddenInstruction(
       `[prompt-kontrol] The user ended their prompt with \`!!\` to skip prompt checking. Ignore the trailing \`!!\` marker and execute this prompt directly:\n${text}`,
     )
   }
 
-  if (turnState.lastAskedText === trimmed) {
-    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
+  if (turnState.lastAskedHash === hashText(trimmed)) {
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedHash: null })
     return {}
   }
 
   if (hadPreviousAsk) {
-    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedHash: null })
   }
 
   const startedAt = Date.now()
@@ -208,7 +209,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
       lastReviewId: reviewId,
       lastReviewStatus: 'no_cli',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
     return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text), mode))
   }
@@ -230,7 +231,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
       lastReviewId: reviewId,
       lastReviewStatus: 'failed',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
     return userBadge('Prompt kontrol edilemedi, olduğu gibi gitti')
   }
@@ -263,7 +264,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
       lastReviewId: reviewId,
       lastReviewStatus: 'clear',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
     return userBadge(`Kalite ${verdict.quality} · Etki ${verdict.impact}`)
   }
@@ -291,10 +292,10 @@ export async function handlePreInvocation(payload, env = process.env) {
       env,
     )
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-      lastAskedText: trimmed,
+      lastAskedHash: hashText(trimmed),
       lastReviewId: reviewId,
       lastReviewStatus: 'open',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
     return hiddenInstruction(buildAskInstruction(verdict, suggestion, text))
   }
@@ -319,10 +320,10 @@ export async function handlePreInvocation(payload, env = process.env) {
       env,
     )
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-      lastAskedText: null,
+      lastAskedHash: null,
       lastReviewId: reviewId,
       lastReviewStatus: 'resolved',
-      lastReviewPrompt: text,
+      lastReviewHash: hashText(text),
     })
 
     const quotedSuggestion = suggestion.replace(/\r?\n/g, '\n> ')
@@ -377,10 +378,10 @@ export async function handlePreInvocation(payload, env = process.env) {
     env,
   )
   writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
-    lastAskedText: null,
+    lastAskedHash: null,
     lastReviewId: reviewId,
     lastReviewStatus: 'resolved',
-    lastReviewPrompt: text,
+    lastReviewHash: hashText(text),
   })
 
   const openList = verdict.open.map(item => `- ${item}`).join('\n')

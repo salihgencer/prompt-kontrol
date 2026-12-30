@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import { parseTranscript, typedText } from './lib/context.mjs'
 import { updateReviewOutcome } from './lib/db.mjs'
-import { readTurnState, writeTurnState } from './lib/state.mjs'
+import { hashText, readTurnState, writeTurnState } from './lib/state.mjs'
 
 function inferOutcomeFromUserReply(replyText) {
   const normalized = replyText.trim().toLocaleLowerCase('tr-TR')
@@ -33,7 +33,7 @@ export async function handleStop(payload, env = process.env) {
   writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
     lastReviewId: null,
     lastReviewStatus: null,
-    lastReviewPrompt: null,
+    lastReviewHash: null,
   })
 
   if (!payload.transcriptPath) return {}
@@ -56,16 +56,15 @@ export async function handleStop(payload, env = process.env) {
   let userResponse
 
   if (turnState.lastReviewStatus === 'open') {
-    const originalTrimmed = (turnState.lastReviewPrompt || '').trim()
     const typedUsers = tail
       .filter(r => r.role === 'user')
       .map(r => typedText(r.text))
       .filter(Boolean)
     let followUpUser
-    if (originalTrimmed) {
+    if (turnState.lastReviewHash) {
       let anchorIdx = -1
       for (let i = typedUsers.length - 1; i >= 0; i--) {
-        if (typedUsers[i] === originalTrimmed) {
+        if (hashText(typedUsers[i]) === turnState.lastReviewHash) {
           anchorIdx = i
           break
         }

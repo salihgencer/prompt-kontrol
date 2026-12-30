@@ -69,7 +69,7 @@ describe('detectProviders & findExecutable', () => {
 })
 
 describe('reviewWithProviders', () => {
-  test('claude varsa öncelikli olarak --model claude-opus-5-6 ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
+  test('claude varsa öncelikli olarak --model sonnet ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
     const capture = path.join(os.tmpdir(), `pk-cap-${Date.now()}.json`)
     const dir = makeFakeBinDir({
       claude: `
@@ -106,7 +106,7 @@ describe('reviewWithProviders', () => {
       assert.equal(fs.realpathSync(logged.cwd), fs.realpathSync(os.tmpdir()))
       assert.ok(logged.stdin.includes('testleri çalıştır'))
       const modelIdx = logged.argv.indexOf('--model')
-      assert.equal(logged.argv[modelIdx + 1], 'claude-opus-5-6')
+      assert.equal(logged.argv[modelIdx + 1], 'sonnet')
       assert.ok(logged.argv.includes('--no-session-persistence'))
       // Kişinin hook, MCP ve araçları denetçide çalışmaz.
       assert.ok(logged.argv.includes('--safe-mode'))
