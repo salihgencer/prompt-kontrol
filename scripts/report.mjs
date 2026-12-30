@@ -122,7 +122,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
   for (const [question, count] of [...gapCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
     if (count < 2) continue
     const note = `Sık açık kalan soru: ${question}`
-    if (await upsertLearning({ scope, kind: 'common_gap', note }, env)) {
+    if (await upsertLearning({ scope, kind: 'common_gap', note, seen: count }, env)) {
       saved.push({ scope, kind: 'common_gap', note })
     }
   }
@@ -130,7 +130,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
   for (const [question, count] of [...rejectedOpens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
     if (count < 2) continue
     const note = `Kullanıcı bu uyarıda kendi promptunu tercih etti: ${question}`
-    if (await upsertLearning({ scope, kind: 'skip_pattern', note }, env)) {
+    if (await upsertLearning({ scope, kind: 'skip_pattern', note, seen: count }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
   }
@@ -138,7 +138,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
   for (const [prompt, count] of [...bypassCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
     if (count < 2) continue
     const note = `!! ile sık geçilen rutin komut: "${prompt}"`
-    if (await upsertLearning({ scope, kind: 'skip_pattern', note }, env)) {
+    if (await upsertLearning({ scope, kind: 'skip_pattern', note, seen: count }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
   }

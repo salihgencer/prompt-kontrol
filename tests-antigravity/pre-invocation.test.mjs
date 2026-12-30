@@ -7,6 +7,7 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
+import { distillLearnings } from '../scripts/report.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HOOK_SCRIPT = path.join(ROOT, 'scripts', 'pre-invocation.mjs')
@@ -218,6 +219,31 @@ describe('handlePreInvocation', () => {
         fs.rmSync(sandbox.base, { recursive: true, force: true })
         fs.rmSync(binDir, { recursive: true, force: true })
       }
+    }
+  })
+
+  test('otomatik modda önerisi gelmeyen kısa prompta uzun metin denmez, kişinin tercihi diye öğrenilmez', async () => {
+    const sandbox = makeSandbox()
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, suggestion: '' }))})`,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+    const textOf = res =>
+      res.injectSteps.map(s => `${s.systemMessage.metadata?.user_markdown ?? ''}\n${s.systemMessage.systemMessage}`).join('\n')
+    try {
+      const short = textOf(await handlePreInvocation(basePayload(sandbox), env))
+      assert.doesNotMatch(short, /uzun metin|long prompt/i)
+      assert.match(short, /Öneri gelmedi, özgün prompt uygulanıyor/)
+      assert.ok(short.includes('Hangi hata?'))
+
+      const long = textOf(await handlePreInvocation(basePayload(sandbox, { lastUserInput: 'x'.repeat(2100) }), env))
+      assert.match(long, /Uzun metin olduğu için özgün prompt uygulanıyor/)
+
+      const { saved } = await distillLearnings({ env })
+      assert.deepEqual(saved.map(item => item.kind), ['common_gap'])
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
     }
   })
 

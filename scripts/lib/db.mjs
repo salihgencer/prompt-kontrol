@@ -254,7 +254,14 @@ export async function updateReviewOutcome(id, patch, env = process.env) {
   )
 }
 
-export async function upsertLearning({ scope = 'global', kind = 'preference', note }, env = process.env) {
+/**
+ * `seen`: how often a scan found the note, so scanning the same rows again
+ * changes nothing. Without it, each call counts as one more time.
+ */
+export async function upsertLearning(
+  { scope = 'global', kind = 'preference', note, seen },
+  env = process.env,
+) {
   const cleanNote = sanitizeHintText(note).slice(0, MAX_LEARNING_NOTE)
   if (!cleanNote) return false
   const cleanScope = typeof scope === 'string' && scope.trim() ? scope.trim() : 'global'
@@ -266,11 +273,11 @@ export async function upsertLearning({ scope = 'global', kind = 'preference', no
     db => {
       db.prepare(`
         INSERT INTO learnings (scope, kind, note, hits, updated_at)
-        VALUES (?, ?, ?, 1, ?)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(scope, kind, note) DO UPDATE SET
-          hits = hits + 1,
+          hits = ${seen === undefined ? 'hits + 1' : 'MAX(hits, excluded.hits)'},
           updated_at = excluded.updated_at
-      `).run(cleanScope, cleanKind, cleanNote, now)
+      `).run(cleanScope, cleanKind, cleanNote, seen ?? 1, now)
       return true
     },
     false,

@@ -358,7 +358,9 @@ export async function handlePreInvocation(payload, env = process.env) {
     }
   }
 
-  // Long prompt (>2000 chars or <pasted_content): preserve raw prompt, pass open considerations as non-blocking guidance.
+  // No suggestion: a long prompt keeps its pasted details, or the reviewer gave none.
+  // The open considerations go along as non-blocking guidance.
+  const reason = isLong(text) ? 'Uzun metin olduğu için' : 'Öneri gelmedi,'
   const reviewId = await recordReview(
     {
       conversationId: payload.conversationId,
@@ -372,8 +374,9 @@ export async function handlePreInvocation(payload, env = process.env) {
       suggestion: '',
       hasGuesses: false,
       latencyMs,
-      outcome: 'original',
-      userResponse: '(uzun metin — özgün prompt uygulandı)',
+      // Not `original`: the person did not choose this, so nothing is learned from it.
+      outcome: 'auto_original',
+      userResponse: `(${reason} özgün prompt uygulandı)`,
     },
     env,
   )
@@ -391,14 +394,14 @@ export async function handlePreInvocation(payload, env = process.env) {
         systemMessage: {
           systemMessage: '',
           metadata: {
-            user_markdown: `Kalite ${verdict.quality} · Etki ${verdict.impact} · Uzun metin olduğu için özgün prompt uygulanıyor`,
+            user_markdown: `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${reason} özgün prompt uygulanıyor`,
           },
         },
       },
       {
         systemMessage: {
           systemMessage: [
-            '[prompt-kontrol] Auto-apply mode is active for a long prompt (not rewritten to preserve pasted details). Do NOT call `ask_question` for prompt-kontrol; execute the original prompt directly while resolving these open considerations sensibly from the repository and context:',
+            '[prompt-kontrol] Auto-apply mode is active and the prompt was not rewritten. Do NOT call `ask_question` for prompt-kontrol; execute the original prompt directly while resolving these open considerations sensibly from the repository and context:',
             openList,
           ].join('\n\n'),
         },
