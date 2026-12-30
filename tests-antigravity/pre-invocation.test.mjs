@@ -191,7 +191,7 @@ describe('handlePreInvocation', () => {
       const second = await handlePreInvocation(basePayload(sandbox), env)
       assert.deepEqual(second, {})
 
-      // Different prompt clears lastAskedText, so sending the original text again later is checked anew.
+      // Different prompt clears lastAskedHash, so sending the original text again later is checked anew.
       await handlePreInvocation(basePayload(sandbox, { lastUserInput: 'bambaşka istek' }), env)
       const laterSame = await handlePreInvocation(basePayload(sandbox), env)
       assert.ok((laterSame.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').includes('Hangi hata?'))

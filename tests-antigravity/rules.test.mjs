@@ -146,8 +146,11 @@ describe('state', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-turn-'))
     try {
       assert.deepEqual(readTurnState(dir, 'conv-1'), {})
-      writeTurnState(dir, 'conv-1', { lastAskedText: 'hatayı düzelt' })
-      assert.deepEqual(readTurnState(dir, 'conv-1'), { lastAskedText: 'hatayı düzelt' })
+      const file = path.join(dir, 'scratch', '.prompt-kontrol-turn.json')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify({ 'conv-1': { lastAskedText: 'eski', lastReviewPrompt: 'eski' } }))
+      writeTurnState(dir, 'conv-1', { lastAskedHash: 'abc' })
+      assert.deepEqual(readTurnState(dir, 'conv-1'), { lastAskedHash: 'abc' })
       assert.deepEqual(readTurnState(dir, 'conv-2'), {})
 
       fs.writeFileSync(path.join(dir, 'scratch', '.prompt-kontrol-turn.json'), 'not-json', 'utf8')

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,6 +60,19 @@ export function setMode(mode, env = process.env) {
   patchState({ mode: mode === 'auto' ? 'auto' : 'ask' }, env)
 }
 
+export function isHistoryOff(env = process.env) {
+  return readState(env).history === false
+}
+
+export function setHistoryOff(isOff, env = process.env) {
+  patchState({ history: !isOff }, env)
+}
+
+/** The turn file only has to recognize a prompt again, so it keeps no text. */
+export function hashText(text) {
+  return createHash('sha256').update(text.trim()).digest('hex')
+}
+
 function turnStatePath(artifactDir) {
   return path.join(artifactDir, 'scratch', '.prompt-kontrol-turn.json')
 }
@@ -91,6 +105,9 @@ export function writeTurnState(artifactDir, conversationId, patch) {
         ? parsed[conversationId]
         : {}),
       ...patch,
+      // Plain text left by versions before 0.4.0; JSON drops undefined keys.
+      lastAskedText: undefined,
+      lastReviewPrompt: undefined,
     }
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify(parsed, null, 2) + '\n', 'utf8')

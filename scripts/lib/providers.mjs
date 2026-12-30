@@ -117,7 +117,7 @@ function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
         args: [
           '-p',
           '--model',
-          env?.PROMPT_KONTROL_CLAUDE_MODEL || 'claude-opus-5-6',
+          env?.PROMPT_KONTROL_CLAUDE_MODEL || 'sonnet',
           '--no-session-persistence',
           // The reviewer only judges text: the person's hooks, MCP servers and
           // tools would slow it past its time limit and act on quoted material.

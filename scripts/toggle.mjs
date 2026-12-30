@@ -6,10 +6,12 @@ import { getStatsSummary } from './lib/db.mjs'
 import { PROVIDER_ORDER, detectProviders } from './lib/providers.mjs'
 import {
   isControlOff,
+  isHistoryOff,
   modeFromEnv,
   resolveMode,
   resolveStateDir,
   setControlOff,
+  setHistoryOff,
   setMode,
 } from './lib/state.mjs'
 
@@ -18,6 +20,17 @@ const MODE_LABELS = {
   ask: 'Onay sorarak (öneri sen onaylamadan uygulanmaz)',
   auto: 'Otomatik uygulama (öneri sormadan uygulanır)',
 }
+const historyLine = () =>
+  `Kayıt: ${isHistoryOff(process.env) ? 'Kapalı' : 'Açık (tanınan parola ve anahtarlar gizlenir)'}`
+
+/** true for aç, false for kapat, null when nothing was said, undefined when it is neither. */
+function readWish(word = '') {
+  const wish = word.trim().toLowerCase()
+  if (wish === '') return null
+  if (['aç', 'ac', 'on'].includes(wish)) return true
+  return ['kapat', 'off'].includes(wish) ? false : undefined
+}
+
 const providers = detectProviders(process.env)
 const providerLine =
   providers.length > 0
@@ -30,6 +43,7 @@ if (action === 'status' || action === 'durum') {
   console.log(`Durum: ${off ? 'Kapalı' : 'Açık'}`)
   console.log(`Mod: ${MODE_LABELS[resolveMode(process.env)]}`)
   console.log(providerLine)
+  console.log(historyLine())
   console.log(`Geçmiş: ${stats.total} kayıt · ${stats.learnings} öğrenilmiş kural (${stats.backend})`)
   try {
     const errFile = path.join(resolveStateDir(process.env), 'last-error.log')
@@ -41,13 +55,11 @@ if (action === 'status' || action === 'durum') {
     // Ignore unreadable error log.
   }
 } else if (action === 'oto' || action === 'auto') {
-  const wish = (process.argv[3] || '').trim().toLowerCase()
-  const isOn = ['aç', 'ac', 'on'].includes(wish)
-  const isOff = ['kapat', 'off'].includes(wish)
-  if (wish && !isOn && !isOff) {
+  const wish = readWish(process.argv[3])
+  if (wish === undefined) {
     console.log('Kullanım: oto [aç|kapat]')
   } else {
-    const wanted = wish ? (isOn ? 'auto' : 'ask') : resolveMode(process.env) === 'auto' ? 'ask' : 'auto'
+    const wanted = (wish ?? resolveMode(process.env) !== 'auto') ? 'auto' : 'ask'
     setMode(wanted, process.env)
     if (resolveMode(process.env) === wanted) {
       console.log(`Mod: ${MODE_LABELS[wanted]}`)
@@ -59,6 +71,14 @@ if (action === 'status' || action === 'durum') {
           : 'Mod kaydedilemedi: durum dizinine yazılamıyor.',
       )
     }
+  }
+} else if (action === 'kayit' || action === 'kayıt') {
+  const wish = readWish(process.argv[3])
+  if (wish === undefined) {
+    console.log('Kullanım: kayit [aç|kapat]')
+  } else {
+    setHistoryOff(wish === null ? !isHistoryOff(process.env) : !wish, process.env)
+    console.log(historyLine())
   }
 } else if (action === 'on' || action === 'ac' || action === 'aç') {
   setControlOff(false, process.env)

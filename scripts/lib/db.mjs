@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { shorten } from './context.mjs'
-import { resolveStateDir } from './state.mjs'
+import { maskSecrets } from './mask.mjs'
+import { isHistoryOff, resolveStateDir } from './state.mjs'
 
 const MAX_STORED_PROMPT = 2_000
 const MAX_STORED_SUGGESTION = 2_000
@@ -110,6 +111,15 @@ async function withDb(env, fn, fallbackValue) {
   }
 }
 
+/** A deleted row stays readable in the file until its pages are rewritten. */
+function purgeDeleted(db) {
+  try {
+    db.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE);')
+  } catch {
+    // Another session holds the database: the rows are gone, their pages follow later.
+  }
+}
+
 function sanitizeHintText(text) {
   return String(text ?? '')
     .replace(/[<>]/g, '')
@@ -119,7 +129,7 @@ function sanitizeHintText(text) {
 
 function clip(value, max) {
   if (typeof value !== 'string') return ''
-  return shorten(value.trim(), max)
+  return shorten(maskSecrets(value.trim()), max)
 }
 
 function appendJsonlFallback(record, env) {
@@ -151,9 +161,11 @@ function emptyReport(days, project) {
 }
 
 export async function recordReview(entry, env = process.env) {
+  if (isHistoryOff(env)) return null
+
   const createdAt = typeof entry?.createdAt === 'string' ? entry.createdAt : new Date().toISOString()
   const openList = Array.isArray(entry?.open)
-    ? entry.open.filter(one => typeof one === 'string' && one.trim() !== '').slice(0, 3)
+    ? entry.open.filter(one => typeof one === 'string' && one.trim() !== '').slice(0, 3).map(maskSecrets)
     : []
   const payload = {
     created_at: createdAt,
@@ -298,6 +310,7 @@ export async function clearLearnings(scope, env = process.env) {
       const info = scope
         ? db.prepare('DELETE FROM learnings WHERE scope = ?').run(scope)
         : db.prepare('DELETE FROM learnings').run()
+      purgeDeleted(db)
       return Number(info.changes ?? 0)
     },
     0,
@@ -310,15 +323,19 @@ export async function clearReviews({ olderThanDays } = {}, env = process.env) {
       return 0
     }
   }
+  if (olderThanDays === undefined) fs.rmSync(jsonlFilePath(env), { force: true })
+
   return withDb(
     env,
     db => {
       if (olderThanDays !== undefined) {
         const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString()
         const info = db.prepare('DELETE FROM reviews WHERE created_at < ?').run(cutoff)
+        purgeDeleted(db)
         return Number(info.changes ?? 0)
       }
       const info = db.prepare('DELETE FROM reviews').run()
+      purgeDeleted(db)
       return Number(info.changes ?? 0)
     },
     0,

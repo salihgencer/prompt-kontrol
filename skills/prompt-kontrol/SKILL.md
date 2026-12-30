@@ -15,6 +15,7 @@ Kullanıcının isteğine göre eklenti kökündeki `scripts/toggle.mjs` veya `s
 - Açmak için (`/prompt-kontrol aç` veya `on`): `node --no-warnings scripts/toggle.mjs on`
 - Kapatmak için (`/prompt-kontrol kapat` veya `off`): `node --no-warnings scripts/toggle.mjs off`
 - Otomatik uygulamayı açıp kapatmak için (`/prompt-kontrol oto`, `oto aç`, `oto kapat`): `node --no-warnings scripts/toggle.mjs oto [aç|kapat]`. Bu modu yalnızca kullanıcı isterse aç.
+- Yerel kaydı açıp kapatmak için (`/prompt-kontrol kayit`, `kayit aç`, `kayit kapat`): `node --no-warnings scripts/toggle.mjs kayit [aç|kapat]`
 - Durum, mod, CLI zinciri ve kayıt sayısı (`/prompt-kontrol durum` veya `status`): `node --no-warnings scripts/toggle.mjs status`
 - Kişisel gelişim raporu (`/prompt-kontrol rapor [gün] [--proje <yol>]`): `node --no-warnings scripts/report.mjs rapor [gün] [--proje <yol>]`
 - Geçmişten kalıp öğrenme (`/prompt-kontrol ogren`, `ogren liste`, `ogren temizle`): `node --no-warnings scripts/report.mjs ogren [liste|temizle|proje|global]`
