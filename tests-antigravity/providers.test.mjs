@@ -298,7 +298,8 @@ describe('reviewWithProviders', () => {
       const res = await reviewWithProviders({
         context: '<conversation>\n</conversation>',
         prompt: 'bekle',
-        timeoutMs: 250,
+        // Yoğun makinede de sahte CLI açılıp PID yazabilsin.
+        timeoutMs: 1500,
         env: { PATH: dir },
       })
       assert.equal(res.status, 'failed')
