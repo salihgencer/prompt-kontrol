@@ -91,7 +91,7 @@ Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; es
 
 ### Nasıl çalışır?
 
-`PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe):
+`PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez:
 
 1. **`claude`** — `claude -p --model sonnet` (hook, MCP ve araçlar kapalı, düşük efor)
 2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)

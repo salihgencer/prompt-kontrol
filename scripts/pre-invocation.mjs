@@ -3,12 +3,39 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { collectContext } from './lib/context.mjs'
+import { answeredMessage, collectContext, hasAttachment } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { maskSecrets } from './lib/mask.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import { hashText, isControlOff, readTurnState, resolveMode, resolveStateDir, writeTurnState } from './lib/state.mjs'
+
+/** `/name …`, not a path such as `/Users/ada/note.md`. */
+function isCommand(text) {
+  return /^\/[^\s/]*(?:\s|$)/.test(text)
+}
+
+/** A pasted screenshot arrives as the absolute path of its file. */
+const IMAGE_PATH = /(?:^|[\s"'`(])\/[^\n]*?\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?)(?![\w.])/i
+
+/**
+ * Whether there is nothing to check: the agent started this turn by itself, or
+ * the message has an attachment, which the reviewer cannot see.
+ */
+function isUnchecked(transcriptPath, prompt, handledHash) {
+  if (IMAGE_PATH.test(prompt)) return true
+  if (!transcriptPath) return false
+  try {
+    const transcript = fs.readFileSync(transcriptPath, 'utf8')
+    if (hasAttachment(transcript, prompt)) return true
+    const answered = answeredMessage(transcript)
+    if (answered === null) return false
+    // Another text is a new message the transcript does not hold yet.
+    return answered === prompt || hashText(prompt) === handledHash
+  } catch {
+    return false
+  }
+}
 
 function writeLastError(errors, env) {
   if (!Array.isArray(errors) || errors.length === 0) return
@@ -136,10 +163,18 @@ export async function handlePreInvocation(payload, env = process.env) {
 
   const rawInput = typeof payload.lastUserInput === 'string' ? payload.lastUserInput : ''
   const trimmed = rawInput.trim()
-  if (!trimmed || trimmed.startsWith('/')) {
+  if (!trimmed || isCommand(trimmed)) {
     clearStaleReview()
     return {}
   }
+
+  if (isUnchecked(payload.transcriptPath, trimmed, turnState.handledHash)) {
+    clearStaleReview()
+    return {}
+  }
+  writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
+    handledHash: hashText(trimmed),
+  })
 
   const mode = resolveMode(env)
   const project = payload.cwd || payload.workspacePaths?.[0] || ''

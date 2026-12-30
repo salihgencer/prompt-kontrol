@@ -4,15 +4,16 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { parseTranscript, typedText } from './lib/context.mjs'
+import { answerToQuestion, parseTranscript, typedText } from './lib/context.mjs'
 import { updateReviewOutcome } from './lib/db.mjs'
 import { hashText, readTurnState, writeTurnState } from './lib/state.mjs'
 
 function inferOutcomeFromUserReply(replyText) {
   const normalized = replyText.trim().toLocaleLowerCase('tr-TR')
   if (!normalized) return null
-  if (normalized.includes('öneriyi uygula')) return 'accepted'
-  if (normalized.includes('benimkini olduğu gibi uygula') || normalized.includes('benimkini gönder')) {
+  // Whole labels: "öneriyi uygulama, …" is an answer of the person's own.
+  if (normalized === 'öneriyi uygula') return 'accepted'
+  if (normalized === 'benimkini olduğu gibi uygula' || normalized === 'benimkini gönder') {
     return 'original'
   }
   if (normalized.includes('vazgeç') || normalized.includes('düzenleyip yeniden')) {
@@ -38,9 +39,10 @@ export async function handleStop(payload, env = process.env) {
 
   if (!payload.transcriptPath) return {}
 
+  let raw = ''
   let rows = []
   try {
-    const raw = await fsp.readFile(payload.transcriptPath, 'utf8')
+    raw = await fsp.readFile(payload.transcriptPath, 'utf8')
     rows = parseTranscript(raw)
   } catch {
     return {}
@@ -74,8 +76,11 @@ export async function handleStop(payload, env = process.env) {
       }
     }
 
-    if (followUpUser) {
-      userResponse = followUpUser
+    const answer = answerToQuestion(raw, question => /Kalite \d+ · Etki \d+/.test(question))
+    if (answer === '') {
+      outcome = 'skipped'
+    } else if (answer ?? followUpUser) {
+      userResponse = answer ?? followUpUser
       outcome = inferOutcomeFromUserReply(userResponse) ?? 'custom'
     } else if (assistantReply) {
       outcome = 'completed'

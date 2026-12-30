@@ -304,6 +304,42 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     }
   })
 
+  test('onay sorusuna verilen cevap araç sonucundan okunur', async () => {
+    const step = (type, extra) => JSON.stringify({ step_index: 1, source: 'MODEL', type, status: 'DONE', ...extra })
+    const call = question => step('PLANNER_RESPONSE', { tool_calls: [{ name: 'ask_question', args: { questions: question } }] })
+    const ours = call('Kalite 35 · Etki 45 (tahmin) Ne yapalım?')
+    const answer = text => step('GENERIC', { content: `Created At: x\nCompleted At: y\nA1: ${text}` })
+    for (const [name, steps, outcome, response] of [
+      ['öneri', [ours, answer('(Recommended) Öneriyi uygula')], 'accepted', 'Öneriyi uygula'],
+      ['özgün', [ours, step('GENERIC', { content: 'OK' }), answer('Benimkini olduğu gibi uygula')], 'original', 'Benimkini olduğu gibi uygula'],
+      ['vazgeç', [ours, answer('Vazgeç, düzenleyip yeniden yazacağım')], 'skipped', 'Vazgeç, düzenleyip yeniden yazacağım'],
+      ['serbest metin', [ours, answer('Öneriyi uygulama, önce testleri aç')], 'custom', 'Öneriyi uygulama, önce testleri aç'],
+      ['başka soru', [call('Kalite ayarı ne olsun?'), answer('Yüksek')], 'completed', null],
+      ['iptal', [ours, step('GENERIC', { content: 'Step was canceled' })], 'skipped', null],
+      ['sorulmadı', [], 'completed', null],
+    ]) {
+      const sandbox = makeSandbox()
+      const transcriptPath = path.join(sandbox.artifactDir, 'transcript.jsonl')
+      const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})` })
+      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const payload = { conversationId: 'c', cwd: sandbox.projectDir, transcriptPath, artifactDirectoryPath: sandbox.artifactDir }
+      try {
+        const asked = step('USER_INPUT', { content: '<USER_REQUEST>\nşunu düzelt\n</USER_REQUEST>' })
+        fs.writeFileSync(transcriptPath, asked)
+        await handlePreInvocation({ ...payload, invocationNum: 0, lastUserInput: 'şunu düzelt' }, env)
+        fs.writeFileSync(transcriptPath, [asked, ...steps, step('PLANNER_RESPONSE', { content: 'Bitti.' })].join('\n'))
+        await handleStop(payload, env)
+        const [row] = (await getReport({ days: 1 }, env)).recent
+        assert.equal(row.outcome, outcome, name)
+        assert.equal(row.userResponse, response, name)
+        assert.equal(row.assistantReply, 'Bitti.', name)
+      } finally {
+        fs.rmSync(sandbox.base, { recursive: true, force: true })
+        fs.rmSync(binDir, { recursive: true, force: true })
+      }
+    }
+  })
+
   test('auto modda outcome auto_accepted kaydedilir ve Stop asistan cevabını outcome u bozmadan ekler', async () => {
     const sandbox = makeSandbox()
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
