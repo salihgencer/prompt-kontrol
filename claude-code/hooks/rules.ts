@@ -2,6 +2,8 @@ export type Verdict = {
   open: string[]
   quality: number
   impact: number
+  /** Whether acting on a guess could do harm; the timed question never applies then. */
+  risky: boolean
   suggestion: string
 }
 
@@ -24,6 +26,18 @@ export function guesses(text: string): string[] {
 /** A suggestion for such a prompt would lose what was pasted into it. */
 export function isLong(text: string): boolean {
   return text.length > LONG_PROMPT || text.includes('<pasted_content')
+}
+
+const HARM =
+  /(?<!\p{L})(?:sil(?!ik|ind|ue)|temizle|kaldır|boşalt|sıfırla|iptal|kapat|durdur|birleştir|geri (?:al|yükle)|yeniden başlat|taşı|öde(?!v)|tahsil|iade|satın al|sipariş (?:ver|oluştur)|e-?posta|mail|sms|gönder|duyuru|bildirim|yayın|canlı|sunucu|servise|veri ?taban|fiyat|ücret|tutar|zam(?!an)|indirim|komisyon|kdv|maaş|prim(?!ary)|bütçe|borç|sertifika|dns|deploy|prod(?!uct)|push|merge|release|migrat|delete|remove|drop|truncate|purge|reset|restart|stop|send|publish|pay|refund|price)/u
+
+/**
+ * Whether the words alone name something that may do harm: deleting, a live
+ * system, money, mail. The reviewer's `risky` misses a few, and nothing that
+ * runs with nobody watching may rest on it alone.
+ */
+export function mayHarm(text: string): boolean {
+  return HARM.test(text.toLocaleLowerCase('tr')) || HARM.test(text.toLowerCase())
 }
 
 function score(value: unknown): number | null {
@@ -53,6 +67,7 @@ export function parseVerdict(text: string): Verdict | null {
       .slice(0, MAX_OPEN),
     quality,
     impact,
+    risky: raw.risky !== false,
     suggestion: typeof raw.suggestion === 'string' ? raw.suggestion.trim() : '',
   }
 }
