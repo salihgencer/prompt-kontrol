@@ -105,6 +105,9 @@ export function writeTurnState(artifactDir, conversationId, patch) {
         ? parsed[conversationId]
         : {}),
       ...patch,
+      // Plain text left by versions before 0.4.0; JSON drops undefined keys.
+      lastAskedText: undefined,
+      lastReviewPrompt: undefined,
     }
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify(parsed, null, 2) + '\n', 'utf8')
