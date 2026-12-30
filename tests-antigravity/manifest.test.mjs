@@ -71,6 +71,19 @@ describe('Antigravity plugin manifest & components', () => {
     }
   })
 
+  test('para değeri uydurmama kuralı denetçi talimatının üç kopyasında da aynıdır', () => {
+    const ruleOf = rel => /^- Never make up a price, .*$/m.exec(readText(rel).replaceAll('`', ''))?.[0]
+    const first = ruleOf('scripts/lib/rules.mjs')
+    assert.match(first ?? '', /not in brackets, not as a default, not relative to the current value/)
+    for (const rel of ['claude-code/hooks/reviewer.ts', 'agents/prompt-kontrol-reviewer.md']) {
+      assert.equal(ruleOf(rel), first, rel)
+    }
+    // Otomatik modda da sorulsun.
+    for (const rel of ['scripts/lib/rules.mjs', 'agents/prompt-kontrol-reviewer.md']) {
+      assert.match(readText(rel), /or when an amount of money is still open; else false/, rel)
+    }
+  })
+
   test('skills/prompt-kontrol/SKILL.md doğru frontmatter ile toggle ve rapor komutlarını içerir', () => {
     const body = readText('skills/prompt-kontrol/SKILL.md')
     const fm = parseFrontmatter(body)
