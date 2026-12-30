@@ -63,7 +63,7 @@ describe('Antigravity plugin manifest & components', () => {
     )
     const ruleOf = body => /^- When the developer half-describes .*$/m.exec(body)?.[0]
     const [, first] = copies[0]
-    assert.ok(ruleOf(first))
+    assert.match(ruleOf(first) ?? '', /When the check you add has such a name, use it too/)
     for (const [rel, body] of copies) {
       assert.equal(ruleOf(body), ruleOf(first), rel)
       // Terim eksik diye net bir mesaj durdurulmaz.

@@ -4,7 +4,7 @@ Claude Code'a veya [Antigravity'ye](#antigravity) yazdığın promptu sohbet ba�
 
 Öneride `[köşeli parantez]` içindekiler denetçinin tahminidir: yanlışsa değiştir, doğruysa öyle bırak.
 
-Bir kavramı adını koymadan anlattıysan öneri teknik terimini de ekler: "dosyalar kullanıcıya en yakın sunucudan gelsin `[CDN]`". Terim yalnız zaten öneri çıkan mesajlarda ve işi etkiliyorsa eklenir; net bir mesaj terim eksik diye durdurulmaz.
+Bir kavramı adını koymadan anlattıysan öneri teknik terimini de ekler: "dosyalar kullanıcıya en yakın sunucudan gelsin `[CDN]`". Denetçinin eklediği kontrolün yerleşik bir adı varsa (ör. regresyon testi, smoke test) onu da yazar. Terim yalnız zaten öneri çıkan mesajlarda ve işi etkiliyorsa eklenir; net bir mesaj terim eksik diye durdurulmaz.
 
 ## Kurulum
 
