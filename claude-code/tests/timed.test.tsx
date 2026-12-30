@@ -166,6 +166,44 @@ describe('süreli soru', () => {
     })
   }
 
+  for (const text of ['sunucuyu yeniden başlat', 'Ödeme sayfasındaki hatayı düzelt', 'eski kayıtları SİL', 'deploy it', 'ana dala birleştir', 'konteynerleri durdur', 'fiyatları güncelle']) {
+    test(`denetçi risksiz dese de süreye bağlanmaz: ${text}`, async ($, on) => {
+      const { seen, clock } = engine(on)
+      await $.command.run(command('süre 5'))
+      await $.prompt.submit(typed(text))
+      await clock.advance(60_000)
+      expect(seen.dialogs).toBe(1)
+      expect(seen.sent).toEqual([])
+    })
+  }
+
+  test('önerinin sonu panele sığmıyorsa sayaç durur', async ($, on) => {
+    const { seen, clock, close } = engine(on, { verdict: { ...safe, suggestion: 'uzun öneri '.repeat(60).trim() } })
+    await $.command.run(command('süre 10'))
+    const pending = $.prompt.submit(typed(VAGUE))
+    await settle(clock)
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 8 } }, surface: 'terminal' })
+    await clock.advance(60_000)
+    expect(seen.sent).toEqual([])
+    expect(seen.isOpen).toBe(true)
+    await ui.unmount()
+    close('person')
+    await pending
+  })
+
+  test('panel açılmadan satıra yazılmaya başlandıysa sayaç hiç işlemez', async ($, on) => {
+    const { seen, clock, close } = engine(on)
+    await $.command.run(command('süre 10'))
+    seen.box = 'yeni bir şey'
+    const pending = $.prompt.submit(typed(VAGUE))
+    await settle(clock)
+    await clock.advance(60_000)
+    expect(seen.sent).toEqual([])
+    expect(seen.isOpen).toBe(true)
+    close('person')
+    await pending
+  })
+
   test('panel açılamıyorsa bugünkü pencere süresiz sorar', async ($, on) => {
     const { seen, clock } = engine(on, { isUnplaced: true, answer: 'Benimkini gönder' })
     await $.command.run(command('süre 5'))

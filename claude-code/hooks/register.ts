@@ -2,7 +2,7 @@ import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
 
 import { collectContext } from './context'
 import { review, withLimit } from './reviewer'
-import { guesses, isLong, stripBypass } from './rules'
+import { guesses, isLong, mayHarm, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { ADD_DETAIL, askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 
@@ -162,7 +162,7 @@ export const register: Register = on => {
     if (verdict === null) return next(e)
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
-    const seconds = verdict.risky || suggestion === '' ? 0 : await waitSeconds($)
+    const seconds = verdict.risky || mayHarm(text) || suggestion === '' ? 0 : await waitSeconds($)
     const timed =
       seconds === 0
         ? null
