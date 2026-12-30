@@ -54,8 +54,27 @@ function normalizeRole(rawRole) {
   return null
 }
 
+/**
+ * A step of Antigravity's transcript.jsonl. Tool output (GENERIC), system
+ * messages and planner steps that only call tools are not part of the talk.
+ */
+function parseAntigravityStep(entry) {
+  if (typeof entry.content !== 'string') return null
+  if (entry.type === 'PLANNER_RESPONSE') {
+    return entry.content.trim() ? { role: 'assistant', text: entry.content } : null
+  }
+  if (entry.type !== 'USER_INPUT') return null
+
+  // The person's words come wrapped, followed by metadata blocks of the app.
+  const wrapped = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/.exec(entry.content)
+  const text = (wrapped ? wrapped[1] : entry.content).trim()
+  return text ? { role: 'user', text } : null
+}
+
 function parseTranscriptRow(entry) {
   if (!entry || typeof entry !== 'object') return null
+
+  if (entry.step_index !== undefined) return parseAntigravityStep(entry)
 
   if (typeof entry.userMessage === 'string' && entry.userMessage.trim() !== '') {
     return { role: 'user', text: entry.userMessage }
@@ -128,6 +147,7 @@ async function readTranscript(transcriptPath, currentPrompt) {
   try {
     const raw = await fs.readFile(transcriptPath, 'utf8')
     const all = parseTranscript(raw)
+    const isUnreadable = all.length === 0 && raw.trim() !== ''
     if (
       typeof currentPrompt === 'string' &&
       currentPrompt.trim() !== '' &&
@@ -139,7 +159,7 @@ async function readTranscript(transcriptPath, currentPrompt) {
     }
     const opening = all.find(row => row.role === 'user' && row.text.trim() !== '' && isTyped(row))
     const firstRequest = opening ? shorten(opening.text.trim(), MAX_MESSAGE) : undefined
-    return { firstRequest, recent: all.slice(-RECENT) }
+    return { firstRequest, recent: all.slice(-RECENT), isUnreadable }
   } catch {
     return { firstRequest: undefined, recent: [] }
   }
@@ -183,9 +203,14 @@ export async function collectContext({ transcriptPath, cwd, workspacePaths, curr
   ])
   const conversation = packConversation(transcript.firstRequest, transcript.recent)
   const project = [rules, git].filter(Boolean).join('\n\n')
+  // A new session and a transcript in an unknown format must not look alike:
+  // the reviewer would call a plain "yes, do it" unclear.
+  const emptyNote = transcript.isUnreadable
+    ? '(sohbet var ama okunamadı; önceki mesajlara dayanan istekleri açık karar sayma)'
+    : '(yeni oturum, henüz konuşma yok)'
 
   return [
-    `<conversation>\n${conversation || '(yeni oturum, henüz konuşma yok)'}\n</conversation>`,
+    `<conversation>\n${conversation || emptyNote}\n</conversation>`,
     `<project>\n${project || '(bilgi yok)'}\n</project>`,
   ].join('\n')
 }

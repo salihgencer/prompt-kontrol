@@ -118,6 +118,13 @@ function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
           '--model',
           env?.PROMPT_KONTROL_CLAUDE_MODEL || 'claude-opus-5-6',
           '--no-session-persistence',
+          // The reviewer only judges text: the person's hooks, MCP servers and
+          // tools would slow it past its time limit and act on quoted material.
+          '--safe-mode',
+          '--tools',
+          '',
+          '--effort',
+          'low',
         ],
         stdinText: fullPrompt,
       }
@@ -132,7 +139,8 @@ function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
         stdinText: null,
       }
     case 'codex': {
-      const args = ['exec', '--ephemeral', '-s', 'read-only']
+      // It runs in the temp directory, which is no git repository.
+      const args = ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only']
       if (env?.PROMPT_KONTROL_CODEX_MODEL) {
         args.push('-m', env.PROMPT_KONTROL_CODEX_MODEL)
       }

@@ -32,6 +32,7 @@ Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırk
 
 ## Bilmen gerekenler
 
+- Bu bölüm Claude Code içindir; Antigravity'de bilginin nereye gittiği aşağıda yazar.
 - Kontrolü Sonnet yapar, oturumundaki Claude hesabıyla. Her kontrol kotandan biraz harcar.
 - Denetçiye giden bilgi: promptun, sohbetin ilk isteği ve son mesajları, `CLAUDE.md` (yoksa `AGENTS.md`), dalın adı ve değişen dosyaların adları. Başka dosyaların içi okunmaz, başka bir servise bir şey gönderilmez.
 - Etki puanı bir tahmindir, ölçüm değildir.
@@ -39,12 +40,12 @@ Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırk
 ## Geliştirme
 
 ```bash
-claude plugin test .
-claude plugin validate .
-claude --plugin-dir .
+claude plugin test ./claude-code
+claude plugin validate ./claude-code
+claude --plugin-dir ./claude-code
 ```
 
-Denetçinin talimatı `hooks/reviewer.ts` dosyasındaki `RULES` bölümündedir.
+Denetçinin talimatı `claude-code/hooks/reviewer.ts` dosyasındaki `RULES` bölümündedir.
 
 Kaldırmak için: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
 
@@ -69,16 +70,17 @@ agy plugin install https://github.com/salihgencer/prompt-kontrol
 
 `PreInvocation` hook'u her yeni promptta (`invocationNum === 0`) bağlamı (`transcript`, `GEMINI.md` / `AGENTS.md` / `CLAUDE.md`, `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe):
 
-1. **`claude`** — `claude -p --model claude-opus-5-6 --no-session-persistence` (Claude Opus 5.6)
+1. **`claude`** — `claude -p --model claude-opus-5-6` (Claude Opus 5.6; hook, MCP ve araçlar kapalı, düşük efor)
 2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)
-3. **`codex`** — `codex exec --ephemeral -s read-only -`
+3. **`codex`** — `codex exec --ephemeral --skip-git-repo-check -s read-only -`
 4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
 - **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
-- **Açık karar varsa (varsayılan `auto` modu — uygulama içi, sıfır kesinti):** Denetçi proje/sohbet bağlamına dayalı, somut hedef, kısıt ve doğrulama adımı içeren yüksek kaliteli bir öneri hazırlar. Antigravity sohbet akışında puan ve uygulanan öneri kısa bir kart olarak görünür; ajan dış pencere veya onay sorusu açmadan doğrudan iyileştirilmiş öneriyle işe koyulur. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
-- **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için özgün prompt korunur; açık noktalar ajana arka planda rehber olarak verilir.
-- **İsteğe bağlı sorarak onay modu:** Onay penceresi (`ask_question`) istersen `PROMPT_KONTROL_MODE=ask` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`) ile tüm oturumlar için açılıp kapatılır.
+- **Açık karar varsa (varsayılan):** Ajandan işe başlamadan önce sana sorması istenir: puan, açık noktalar ve öneri görünür; öneriyi mi kendi promptunu mu uygulayacağını sen seçersin.
+- **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
+- **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir.
+- **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`) ile tüm oturumlar için açılıp kapatılır.
 
 ### Yerel SQLite geçmişi ve gelişim takibi
 
@@ -90,7 +92,7 @@ Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22+ `node:s
 
 ### İsteğe bağlı ortam değişkenleri
 
-- `PROMPT_KONTROL_MODE`: Çalışma modu (`auto` varsayılan — uygulama içi otomatik uygulama; `ask` — `ask_question` ile sorarak onay).
+- `PROMPT_KONTROL_MODE`: Modu sabitler (`ask` veya `auto`) ve `/prompt-kontrol oto` seçiminin önüne geçer.
 - `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `claude-opus-5-6` modelini değiştir.
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.

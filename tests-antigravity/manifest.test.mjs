@@ -76,10 +76,21 @@ describe('Antigravity plugin manifest & components', () => {
     assert.ok(body.includes('[prompt-kontrol]'))
   })
 
-  test('Claude Code dosyaları sağlam duruyor', () => {
-    const claudePlugin = JSON.parse(readText('.claude-plugin/plugin.json'))
+  test('Claude Code eklentisi Antigravity skill ve ajanını yüklemez', () => {
+    const [entry] = JSON.parse(readText('.claude-plugin/marketplace.json')).plugins
+    const claudePlugin = JSON.parse(readText(`${entry.source}/.claude-plugin/plugin.json`))
     assert.equal(claudePlugin.name, 'prompt-kontrol')
-    const claudeHooks = JSON.parse(readText('hooks/hooks.json'))
+    const claudeHooks = JSON.parse(readText(`${entry.source}/hooks/hooks.json`))
     assert.deepEqual(claudeHooks, { modules: ['./register.ts'] })
+
+    // Aynı adlı skill, /prompt-kontrol komutunun kaydını engeller.
+    for (const dir of ['skills', 'agents', 'commands']) {
+      assert.equal(fs.existsSync(path.join(ROOT, entry.source, dir)), false, dir)
+    }
+  })
+
+  test('iki eklentinin sürümü aynıdır', () => {
+    const version = rel => JSON.parse(readText(rel)).version
+    assert.equal(version('claude-code/.claude-plugin/plugin.json'), version('.antigravity-plugin/plugin.json'))
   })
 })

@@ -1,5 +1,5 @@
 {
   "name": "prompt-kontrol-yerel",
   "owner": { "name": "Salih" },
-  "plugins": [{ "name": "prompt-kontrol", "source": "./" }]
+  "plugins": [{ "name": "prompt-kontrol", "source": "./claude-code" }]
 }

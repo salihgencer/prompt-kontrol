@@ -107,6 +107,9 @@ describe('reviewWithProviders', () => {
       const modelIdx = logged.argv.indexOf('--model')
       assert.equal(logged.argv[modelIdx + 1], 'claude-opus-5-6')
       assert.ok(logged.argv.includes('--no-session-persistence'))
+      // Kişinin hook, MCP ve araçları denetçide çalışmaz.
+      assert.ok(logged.argv.includes('--safe-mode'))
+      assert.equal(logged.argv[logged.argv.indexOf('--tools') + 1], '')
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
       fs.rmSync(capture, { force: true })
@@ -149,6 +152,7 @@ describe('reviewWithProviders', () => {
         process.stdin.on('end', () => {
           if (!buf.includes('hatayı düzelt')) process.exit(2)
           if (process.argv[2] !== 'exec' || process.argv.at(-1) !== '-') process.exit(3)
+          if (!process.argv.includes('--skip-git-repo-check')) process.exit(4)
           process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
         })
       `,
@@ -294,7 +298,8 @@ describe('reviewWithProviders', () => {
       const res = await reviewWithProviders({
         context: '<conversation>\n</conversation>',
         prompt: 'bekle',
-        timeoutMs: 250,
+        // Yoğun makinede de sahte CLI açılıp PID yazabilsin.
+        timeoutMs: 1500,
         env: { PATH: dir },
       })
       assert.equal(res.status, 'failed')

@@ -145,13 +145,13 @@ describe('handlePreInvocation', () => {
     }
   })
 
-  test('varsayılan auto modda açık karar varsa dış pencere/ask_question açmadan öneriyi doğrudan uygular ve sohbette gösterir', async () => {
+  test('auto modda açık karar varsa dış pencere/ask_question açmadan öneriyi doğrudan uygular ve sohbette gösterir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
     })
     try {
-      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
       const res = await handlePreInvocation(basePayload(sandbox), env)
       assert.equal(res.injectSteps?.length, 2)
       const badge = res.injectSteps[0].systemMessage.metadata.user_markdown
@@ -169,7 +169,7 @@ describe('handlePreInvocation', () => {
     }
   })
 
-  test('PROMPT_KONTROL_MODE=ask iken ask_question + GUESS_NOTE enjekte edilir; aynı metin tekrar sorulmaz', async () => {
+  test('varsayılan modda ask_question + GUESS_NOTE enjekte edilir; aynı metin tekrar sorulmaz', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
@@ -178,7 +178,6 @@ describe('handlePreInvocation', () => {
       const env = {
         PATH: binDir,
         PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
-        PROMPT_KONTROL_MODE: 'ask',
       }
       const first = await handlePreInvocation(basePayload(sandbox), env)
       const msg = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
@@ -201,6 +200,46 @@ describe('handlePreInvocation', () => {
     }
   })
 
+  test('oto aç/kapat modu kalıcı değiştirir, kontrolü kapatıp açmak modu bozmaz, ortam değişkeni önceliklidir', async () => {
+    const sandbox = makeSandbox()
+    const binDir = makeFakeBinDir({
+      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+    })
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const toggle = (args, extra = {}) =>
+      execFileSync(process.execPath, ['--no-warnings', TOGGLE_SCRIPT, ...args], {
+        env: { ...env, ...extra },
+        encoding: 'utf8',
+      })
+    const injected = async () =>
+      ((await handlePreInvocation(basePayload(sandbox), env)).injectSteps ?? [])
+        .map(s => s.systemMessage.systemMessage)
+        .join('\n')
+    try {
+      assert.match(toggle(['status']), /Mod: Onay sorarak/)
+
+      assert.match(toggle(['oto', 'aç']), /Mod: Otomatik/)
+      assert.ok((await injected()).includes('Auto-apply mode is active'))
+
+      toggle(['off'])
+      toggle(['on'])
+      assert.match(toggle(['status']), /Mod: Otomatik/)
+
+      assert.match(toggle(['oto', 'aç'], { PROMPT_KONTROL_MODE: 'ask' }), /Mod değişmedi/)
+      assert.match(toggle(['oto', 'belki']), /Kullanım/)
+
+      assert.match(toggle(['oto', 'kapat']), /Mod: Onay sorarak/)
+      const asked = await injected()
+      assert.ok(asked.includes('call `ask_question` once'))
+      assert.ok(!asked.includes('Auto-apply mode is active'))
+
+      assert.match(toggle(['oto']), /Mod: Otomatik/)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
   test('uzun promptta (>2000 karakter) öneri metni gösterilmez, açık noktalar bağlam olarak verilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
@@ -209,7 +248,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(
         basePayload(sandbox, { lastUserInput: `bunu düzelt ${'x'.repeat(2100)}` }),
-        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
+        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' },
       )
       const combined = (res.injectSteps ?? [])
         .map(s => `${s.systemMessage?.systemMessage ?? ''}\n${s.systemMessage?.metadata?.user_markdown ?? ''}`)
@@ -231,8 +270,12 @@ describe('handlePreInvocation', () => {
       const res = await handlePreInvocation(basePayload(sandbox), env)
       const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('prompt-kontrol-reviewer'))
-      assert.ok(msg.includes('Do NOT call `ask_question`'))
+      assert.ok(msg.includes('call `ask_question`'))
+      assert.ok(!msg.includes('Do NOT call `ask_question`'))
       assert.ok(msg.includes('KURAL: Node 22'))
+
+      const auto = await handlePreInvocation(basePayload(sandbox), { ...env, PROMPT_KONTROL_MODE: 'auto' })
+      assert.ok(auto.injectSteps[0].systemMessage.systemMessage.includes('Do NOT call `ask_question`'))
 
       const again = await handlePreInvocation(basePayload(sandbox), env)
       assert.ok((again.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').includes('prompt-kontrol-reviewer'))

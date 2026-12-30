@@ -4,9 +4,20 @@ import path from 'node:path'
 
 import { getStatsSummary } from './lib/db.mjs'
 import { PROVIDER_ORDER, detectProviders } from './lib/providers.mjs'
-import { isControlOff, resolveStateDir, setControlOff } from './lib/state.mjs'
+import {
+  isControlOff,
+  modeFromEnv,
+  resolveMode,
+  resolveStateDir,
+  setControlOff,
+  setMode,
+} from './lib/state.mjs'
 
 const action = (process.argv[2] || 'toggle').trim().toLowerCase()
+const MODE_LABELS = {
+  ask: 'Onay sorarak (öneri sen onaylamadan uygulanmaz)',
+  auto: 'Otomatik uygulama (öneri sormadan uygulanır)',
+}
 const providers = detectProviders(process.env)
 const providerLine =
   providers.length > 0
@@ -15,10 +26,9 @@ const providerLine =
 
 if (action === 'status' || action === 'durum') {
   const off = isControlOff(process.env)
-  const mode = (process.env.PROMPT_KONTROL_MODE || 'auto').trim().toLowerCase() === 'ask' ? 'ask' : 'auto'
   const stats = await getStatsSummary(process.env)
   console.log(`Durum: ${off ? 'Kapalı' : 'Açık'}`)
-  console.log(`Mod: ${mode === 'ask' ? 'Sorarak onay (ask)' : 'Uygulama içi otomatik uygulama (auto)'}`)
+  console.log(`Mod: ${MODE_LABELS[resolveMode(process.env)]}`)
   console.log(providerLine)
   console.log(`Geçmiş: ${stats.total} kayıt · ${stats.learnings} öğrenilmiş kural (${stats.backend})`)
   try {
@@ -29,6 +39,26 @@ if (action === 'status' || action === 'durum') {
     }
   } catch {
     // Ignore unreadable error log.
+  }
+} else if (action === 'oto' || action === 'auto') {
+  const wish = (process.argv[3] || '').trim().toLowerCase()
+  const isOn = ['aç', 'ac', 'on'].includes(wish)
+  const isOff = ['kapat', 'off'].includes(wish)
+  if (wish && !isOn && !isOff) {
+    console.log('Kullanım: oto [aç|kapat]')
+  } else {
+    const wanted = wish ? (isOn ? 'auto' : 'ask') : resolveMode(process.env) === 'auto' ? 'ask' : 'auto'
+    setMode(wanted, process.env)
+    if (resolveMode(process.env) === wanted) {
+      console.log(`Mod: ${MODE_LABELS[wanted]}`)
+    } else {
+      const forced = modeFromEnv(process.env)
+      console.log(
+        forced
+          ? `Mod değişmedi: PROMPT_KONTROL_MODE=${forced} ortam değişkeni önceliklidir.`
+          : 'Mod kaydedilemedi: durum dizinine yazılamıyor.',
+      )
+    }
   }
 } else if (action === 'on' || action === 'ac' || action === 'aç') {
   setControlOff(false, process.env)

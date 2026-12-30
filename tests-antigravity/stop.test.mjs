@@ -303,13 +303,13 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     }
   })
 
-  test('varsayılan auto modda outcome auto_accepted kaydedilir ve Stop asistan cevabını outcome u bozmadan ekler', async () => {
+  test('auto modda outcome auto_accepted kaydedilir ve Stop asistan cevabını outcome u bozmadan ekler', async () => {
     const sandbox = makeSandbox()
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     try {
       await handlePreInvocation(
         {
