@@ -11,7 +11,8 @@ export const PROVIDER_ORDER = Object.freeze(['claude', 'agy', 'codex'])
 const DEFAULT_TIMEOUT_MS = 20_000
 const MAX_OUTPUT_BYTES = 512 * 1024
 const MAX_STDERR_BYTES = 4 * 1024
-const MAX_ARGV_PROMPT = 24_000
+// Windows caps a whole command line at 32,767 characters, Linux one argument at 128 KiB.
+const MAX_ARGV_PROMPT = process.platform === 'win32' ? 24_000 : 56_000
 const SIGKILL_GRACE_MS = 200
 
 function isExecutableFile(filePath) {

@@ -87,6 +87,19 @@ describe('packConversation', () => {
     assert.equal(packConversation(undefined, rows), 'user: gerçek istek')
   })
 
+  test('< ile başlayan gerçek mesaj kalır, başındaki sistem bloğu ayıklanır', () => {
+    const rows = [
+      user('<div>bozuk</div> bunu düzelt'),
+      user('<pasted_content id="1">log</pasted_content> incele'),
+      user('<system-reminder>x</system-reminder>\n<system-reminder>y</system-reminder>\nasıl istek'),
+      user('<task-notification>bitti</task-notification>'),
+    ]
+    assert.equal(
+      packConversation(undefined, rows),
+      'user: <div>bozuk</div> bunu düzelt\nuser: <pasted_content id="1">log</pasted_content> incele\nuser: asıl istek',
+    )
+  })
+
   test('sınır aşılınca en yeni iletiler ve ilk istek kalır', () => {
     const rows = Array.from({ length: 40 }, (_, i) => assistant(`${i}:` + 'x'.repeat(1000)))
     const packed = packConversation('uygulamaya kontrol ekle', rows)
@@ -138,25 +151,51 @@ describe('parseTranscript', () => {
 })
 
 describe('readProjectRules', () => {
-  test('GEMINI.md > AGENTS.md > CLAUDE.md önceliğiyle okur ve 4000 karaktere kırpar', async () => {
+  async function rulesOf(files) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-rules-'))
     try {
-      assert.equal(await readProjectRules(dir), '')
-
-      fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'claude kuralı', 'utf8')
-      assert.equal(await readProjectRules(dir), 'CLAUDE.md:\nclaude kuralı')
-
-      fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'agents kuralı', 'utf8')
-      assert.equal(await readProjectRules(dir), 'AGENTS.md:\nagents kuralı')
-
-      fs.writeFileSync(path.join(dir, 'GEMINI.md'), 'G' + 'x'.repeat(5000) + 'SON', 'utf8')
-      const out = await readProjectRules(dir)
-      assert.ok(out.startsWith('GEMINI.md:\nG'))
-      assert.ok(out.endsWith('SON'))
-      assert.ok(out.length <= 'GEMINI.md:\n'.length + 4000)
+      for (const [name, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+        fs.writeFileSync(path.join(dir, name), text, 'utf8')
+      }
+      return await readProjectRules(dir)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  }
+
+  test('bulunan kural dosyaları öncelik sırasıyla birleşir', async () => {
+    assert.equal(await rulesOf({}), '')
+    assert.equal(
+      await rulesOf({ 'CLAUDE.md': 'c', 'AGENTS.md': 'a', 'GEMINI.md': 'g', '.prompt-kontrol.md': 'p' }),
+      '.prompt-kontrol.md:\np\n\nGEMINI.md:\ng\n\nAGENTS.md:\na\n\nCLAUDE.md:\nc',
+    )
+  })
+
+  test('uzun kural dosyasının ortasındaki uyarı denetçiye ulaşır', async () => {
+    const out = await rulesOf({ 'AGENTS.md': `${'x'.repeat(5000)}\nSİPARİŞ GERÇEK TAHSİLAT ÜRETİR\n${'y'.repeat(5000)}` })
+    assert.ok(out.includes('SİPARİŞ GERÇEK TAHSİLAT ÜRETİR'))
+  })
+
+  test('@dosya satırı bir seviye açılır; proje dışı ve yinelenen dosya okunmaz', async () => {
+    const out = await rulesOf({
+      'CLAUDE.md': '@AGENTS.md\n- @docs/kural.md\n@../gizli.md\n@/etc/hosts.md\n@~/not.md',
+      'AGENTS.md': 'asıl kural',
+      'docs/kural.md': 'ek kural\n@derin.md',
+      'docs/derin.md': 'ikinci seviye',
+    })
+    assert.equal(out.split('asıl kural').length, 2)
+    assert.ok(out.includes('docs/kural.md:\nek kural'))
+    assert.equal(out.includes('ikinci seviye'), false)
+    assert.equal(out.includes('localhost'), false)
+  })
+
+  test('sınır aşılınca kısa dosya tam kalır, kesilen dosya işaretlenir', async () => {
+    const out = await rulesOf({ 'AGENTS.md': 'A' + 'x'.repeat(40_000) + 'SON', 'CLAUDE.md': 'kısa kural' })
+    assert.ok(out.includes('AGENTS.md (uzun, ortası çıkarıldı):\nA'))
+    assert.ok(out.includes('SON'))
+    assert.ok(out.endsWith('CLAUDE.md:\nkısa kural'))
+    assert.ok(out.length < 16_200)
   })
 })
 

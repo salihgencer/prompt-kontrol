@@ -12,11 +12,12 @@ import {
   reviewWithProviders,
 } from '../scripts/lib/providers.mjs'
 
-const CLEAR = { open: [], quality: 92, impact: 88, suggestion: '' }
+const CLEAR = { open: [], quality: 92, impact: 88, risky: false, suggestion: '' }
 const OPEN = {
   open: ['Hangi hata?'],
   quality: 35,
   impact: 45,
+  risky: false,
   suggestion: 'Login ekranında [şifre doğrulama hatasını] düzelt.',
 }
 
@@ -342,12 +343,12 @@ describe('reviewWithProviders', () => {
     const dir = makeFakeBinDir({
       agy: `
         const arg = process.argv[3]
-        if (arg.length > 26000) process.exit(7)
+        if (arg.length > (process.platform === 'win32' ? 26000 : 58000)) process.exit(7)
         process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
       `,
     })
     try {
-      const hugeContext = `<conversation>\n${'a'.repeat(30000)}\n</conversation>`
+      const hugeContext = `<conversation>\n${'a'.repeat(80000)}\n</conversation>`
       const res = await reviewWithProviders({
         context: hugeContext,
         prompt: 'kısa soru',

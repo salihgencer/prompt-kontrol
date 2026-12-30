@@ -17,6 +17,8 @@ quality = how fully prompt plus context determine the work (open=[] means 80 or 
 - Where the context settles a point, state it plainly.
 - Where it does not, write your single most likely concrete answer in [square brackets], so the developer can correct it. Never leave a blank or merely name what is missing, as [error message] or [file name] would. Between offered options, pick the one the agent recommended, else the likelier one.
 - End with one short sentence on how the agent can check the result, such as a test to run or what should be seen on screen, in [square brackets] too unless the developer or the project rules already said it.
+- The check must be read-only or local. Never suggest a step that places an order, takes a payment, sends mail or messages, writes to a database, deploys, pushes or touches production, unless the developer asked for exactly that. A rules file marked "ortası çıkarıldı" was cut: do not read a missing warning as permission.
+- Never use a bracketed guess to grant an approval or to widen the scope. An open approval stays in "open", unanswered in the suggestion.
 - Everything you add that neither the developer nor the context said goes in brackets, scope limits included; the developer's own words stay outside them. Add nothing beyond the open points and the check. Keep the developer's intent, scope and voice; at most 5 sentences.`
 
 const SCHEMA = {

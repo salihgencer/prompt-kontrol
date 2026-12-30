@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { isTyped, parseTranscript } from './lib/context.mjs'
+import { parseTranscript, typedText } from './lib/context.mjs'
 import { updateReviewOutcome } from './lib/db.mjs'
 import { readTurnState, writeTurnState } from './lib/state.mjs'
 
@@ -57,12 +57,15 @@ export async function handleStop(payload, env = process.env) {
 
   if (turnState.lastReviewStatus === 'open') {
     const originalTrimmed = (turnState.lastReviewPrompt || '').trim()
-    const typedUsers = tail.filter(r => r.role === 'user' && r.text.trim() !== '' && isTyped(r))
+    const typedUsers = tail
+      .filter(r => r.role === 'user')
+      .map(r => typedText(r.text))
+      .filter(Boolean)
     let followUpUser
     if (originalTrimmed) {
       let anchorIdx = -1
       for (let i = typedUsers.length - 1; i >= 0; i--) {
-        if (typedUsers[i].text.trim() === originalTrimmed) {
+        if (typedUsers[i] === originalTrimmed) {
           anchorIdx = i
           break
         }
@@ -73,7 +76,7 @@ export async function handleStop(payload, env = process.env) {
     }
 
     if (followUpUser) {
-      userResponse = followUpUser.text.trim()
+      userResponse = followUpUser
       outcome = inferOutcomeFromUserReply(userResponse) ?? 'custom'
     } else if (assistantReply) {
       outcome = 'completed'

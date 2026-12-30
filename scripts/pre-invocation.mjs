@@ -88,7 +88,7 @@ function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt,
     return [
       '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
       'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
-      'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
+      'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
       '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
       `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`Kalite <quality> · Etki <impact> (tahmin)\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
       `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
@@ -100,11 +100,12 @@ function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt,
   return [
     '[prompt-kontrol] Auto-apply mode is active and no local reviewer CLI (claude, agy, codex) was found on PATH.',
     'Before taking any other action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
-    'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"suggestion":"..."}`:',
+    'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
     '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
+    '- If `open` is non-empty and `risky` is not `false`, do NOT act on a guess: call `ask_question` with the open points and options to apply the suggestion (if any) or the original prompt, and wait for the answer.',
     isLongPrompt
-      ? '- If `open` is non-empty, Do NOT call `ask_question` for prompt-kontrol. Start your response with `Kalite <quality> · Etki <impact> · Uzun metin olduğu için özgün prompt uygulanıyor`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.'
-      : '- If `open` is non-empty, Do NOT call `ask_question` for prompt-kontrol. Start your response with `**Prompt Kontrol** · Kalite <quality> · Etki <impact> · Öneri uygulandı` followed by a blockquote of `suggestion`, then immediately execute that improved `suggestion` directly instead of the raw user input.',
+      ? '- If `open` is non-empty and `risky` is `false`, Do NOT call `ask_question` for prompt-kontrol. Start your response with `Kalite <quality> · Etki <impact> · Uzun metin olduğu için özgün prompt uygulanıyor`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.'
+      : '- If `open` is non-empty and `risky` is `false`, Do NOT call `ask_question` for prompt-kontrol. Start your response with `**Prompt Kontrol** · Kalite <quality> · Etki <impact> · Öneri uygulandı` followed by a blockquote of `suggestion`, then immediately execute that improved `suggestion` directly instead of the raw user input.',
     `Assumption note when executing any [square bracket] inference: ${GUESS_NOTE}`,
     context,
     `<prompt>\n${originalPrompt}\n</prompt>`,
@@ -167,7 +168,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     )
   }
 
-  if (mode === 'ask' && turnState.lastAskedText === trimmed) {
+  if (turnState.lastAskedText === trimmed) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedText: null })
     return {}
   }
@@ -270,7 +271,8 @@ export async function handlePreInvocation(payload, env = process.env) {
   const suggestion = isLong(text) ? '' : verdict.suggestion
   const hasGuess = guesses(suggestion).length > 0
 
-  if (mode === 'ask') {
+  // A wrong guess here cannot be taken back, so auto mode asks as well.
+  if (mode === 'ask' || verdict.risky) {
     const reviewId = await recordReview(
       {
         conversationId: payload.conversationId,

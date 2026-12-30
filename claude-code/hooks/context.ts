@@ -5,14 +5,32 @@ export type Row = { role: 'user' | 'assistant'; text: string }
 
 const MAX_CONVERSATION = 24_000
 const MAX_MESSAGE = 3_000
-const MAX_RULES = 4_000
+const MAX_RULES = 16_000
+const MAX_IMPORTS = 8
 const RECENT = 60
+
+/** `.prompt-kontrol.md`: the few rules a project wants the reviewer never to miss. */
+const RULE_FILES = ['.prompt-kontrol.md', 'CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md']
+
+type RuleFile = { name: string; text: string }
 
 const first = atom({ plugin: 'prompt-kontrol', key: 'first' } as const, null)
 
-/** Rows the engine or a skill wrote under the user's role, not the person. */
-function isTyped(row: Row): boolean {
-  return !/^\s*(<|Base directory for this skill:)/.test(row.text)
+/** Blocks the engine writes under the user's role, as seen in real transcripts. */
+const ENGINE_TAG =
+  '(system-reminder|task-notification|command-(?:name|message|args)|local-command-[a-z]+|bash-(?:input|stdout|stderr)|wake|relay|scheduled-task|project_claude_message|artifact-[a-z-]+)(?=[\\s>/])'
+const ENGINE_BLOCK = new RegExp(`^\\s*<${ENGINE_TAG}[^>]*>[\\s\\S]*?</\\1>\\s*`)
+const ENGINE_START = new RegExp(`^\\s*(?:<${ENGINE_TAG}|Base directory for this skill:)`)
+
+/**
+ * What the person wrote in a user row; '' when the engine or a skill wrote it
+ * all. A reminder often stands before the person's own words in the same row.
+ */
+export function typedText(text: string): string {
+  let rest = text
+  while (ENGINE_BLOCK.test(rest)) rest = rest.replace(ENGINE_BLOCK, '')
+
+  return ENGINE_START.test(rest) ? '' : rest.trim()
 }
 
 /** Keeps both ends: a message's question usually stands at its end. */
@@ -25,8 +43,9 @@ export function shorten(text: string, max: number): string {
 
 export function packConversation(firstRequest: string | undefined, messages: readonly Row[]): string {
   const rows = messages
-    .filter(row => row.text.trim() !== '' && (row.role === 'assistant' || isTyped(row)))
-    .map(row => `${row.role}: ${shorten(row.text.trim(), MAX_MESSAGE)}`)
+    .map(row => ({ role: row.role, text: row.role === 'user' ? typedText(row.text) : row.text.trim() }))
+    .filter(row => row.text !== '')
+    .map(row => `${row.role}: ${shorten(row.text, MAX_MESSAGE)}`)
   const opening =
     firstRequest === undefined ? '' : `user (ilk istek): ${shorten(firstRequest.trim(), MAX_MESSAGE)}\n`
 
@@ -54,24 +73,64 @@ async function readFirst($: EngineInterface): Promise<string | undefined> {
   if (known?.sessionId === sessionId) return known.text
 
   const all = await $.session.messages()
-  const opening = all.find(row => row.role === 'user' && row.text.trim() !== '' && isTyped(row))
+  const opening = all.find(row => row.role === 'user' && typedText(row.text) !== '')
   if (opening === undefined) return undefined
-  const text = shorten(opening.text.trim(), MAX_MESSAGE)
+  const text = shorten(typedText(opening.text), MAX_MESSAGE)
   await update($, first, () => ({ sessionId, text }))
 
   return text
 }
 
-async function readRules($: EngineInterface, root: string): Promise<string> {
-  for (const name of ['CLAUDE.md', 'AGENTS.md']) {
-    try {
-      return `${name}:\n${shorten(await $.fs.read(`${root}/${name}`), MAX_RULES)}`
-    } catch {
-      // Absent: try the next name.
-    }
-  }
+/** The files a rules file names on a line of its own (`@docs/rules.md`), inside the project only. */
+function importsOf(name: string, text: string): string[] {
+  const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : ''
 
-  return ''
+  return [...text.matchAll(/^[ \t]*(?:[-*] )?@(?![/~])([^\s\\:]+\.md)[ \t]*$/gm)]
+    .map(match => match[1]!)
+    .filter(file => !file.split('/').includes('..'))
+    .map(file => dir + file.replace(/^\.\//, ''))
+    .slice(0, MAX_IMPORTS)
+}
+
+/** Short files stay whole; what is left is shared by the long ones, which say that they were cut. */
+function packRules(files: readonly RuleFile[]): string {
+  const sizes = new Map<string, number>()
+  let room = MAX_RULES
+  const bySize = [...files].sort((a, b) => a.text.length - b.text.length)
+  bySize.forEach(({ name, text }, index) => {
+    const size = Math.min(text.length, Math.floor(room / (bySize.length - index)))
+    sizes.set(name, size)
+    room -= size
+  })
+
+  return files
+    .map(({ name, text }) => {
+      const size = sizes.get(name)!
+      return text.length <= size
+        ? `${name}:\n${text}`
+        : `${name} (uzun, ortası çıkarıldı):\n${shorten(text, size)}`
+    })
+    .join('\n\n')
+}
+
+async function readRules($: EngineInterface, root: string): Promise<string> {
+  const found: RuleFile[] = []
+  const add = async (name: string, isImported: boolean) => {
+    if (found.some(file => file.name === name)) return
+    let text = ''
+    try {
+      text = (await $.fs.read(`${root}/${name}`)).trim()
+    } catch {
+      return // Absent: try the next name.
+    }
+    // CLAUDE.md is often a link to AGENTS.md.
+    if (text === '' || found.some(file => file.text === text)) return
+    found.push({ name, text })
+    if (!isImported) for (const file of importsOf(name, text)) await add(file, true)
+  }
+  for (const name of RULE_FILES) await add(name, false)
+
+  return packRules(found)
 }
 
 async function readGit($: EngineInterface, root: string): Promise<string> {
