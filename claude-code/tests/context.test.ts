@@ -38,3 +38,15 @@ test('uzun ileti ortasından kısaltılır, sonu kalır', () => {
   expect(packed.startsWith('assistant: baş')).toBe(true)
   expect(packed.endsWith('Hangisi?')).toBe(true)
 })
+
+test('< ile başlayan gerçek mesaj kalır, başındaki sistem bloğu ayıklanır', () => {
+  const rows = [
+    user('<div>bozuk</div> bunu düzelt'),
+    user('<pasted_content id="1">log</pasted_content> incele'),
+    user('<system-reminder>x</system-reminder>\n<system-reminder>y</system-reminder>\nasıl istek'),
+    user('<task-notification>bitti</task-notification>'),
+  ]
+  expect(packConversation(undefined, rows)).toBe(
+    'user: <div>bozuk</div> bunu düzelt\nuser: <pasted_content id="1">log</pasted_content> incele\nuser: asıl istek',
+  )
+})

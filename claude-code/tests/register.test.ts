@@ -16,6 +16,8 @@ type Setup = {
   isBroken?: boolean
   /** How many `$.prompt.fill` calls the box turns down first. The kit strips a refusal's cause. */
   refusals?: number
+  /** Files under the project root, by relative path. */
+  files?: Record<string, string>
 }
 
 function engine(on: On, setup: Setup = {}) {
@@ -53,7 +55,8 @@ function engine(on: On, setup: Setup = {}) {
     ] }
   })
   on('fs.read', (_, e) => {
-    if (e.path.endsWith('/CLAUDE.md')) return { value: 'KURAL: Swift 6' }
+    const text = (setup.files ?? { 'CLAUDE.md': 'KURAL: Swift 6' })[e.path.replace('/proje/', '')]
+    if (text !== undefined) return { value: text }
     throw new Error('ENOENT')
   })
   on('process.run', () => ({
@@ -122,6 +125,23 @@ describe('kontrol', () => {
     for (const part of ['user: ilk istek', 'KURAL: Swift 6', 'fix/apple-login', VAGUE]) {
       expect(seen.checked[0]?.includes(part)).toBe(true)
     }
+  })
+
+  test('uzun ve bağlantılı kural dosyaları denetçiye tam ulaşır', async ($, on) => {
+    const seen = engine(on, {
+      verdict: clear,
+      files: {
+        '.prompt-kontrol.md': 'KISA KURAL',
+        'CLAUDE.md': '@AGENTS.md\n@../gizli.md',
+        'AGENTS.md': `${'x'.repeat(5000)}\nORTADAKİ UYARI\n${'y'.repeat(5000)}`,
+        '../gizli.md': 'PROJE DIŞI',
+      },
+    })
+    await $.prompt.submit(typed(VAGUE))
+    const sent = seen.checked[0]!
+    expect(sent.includes('KISA KURAL')).toBe(true)
+    expect(sent.split('ORTADAKİ UYARI').length).toBe(2)
+    expect(sent.includes('PROJE DIŞI')).toBe(false)
   })
 
   test('soru puanı, eksiği ve öneriyi gösterir', async ($, on) => {

@@ -65,7 +65,7 @@ describe('isLong', () => {
 })
 
 describe('parseVerdict', () => {
-  const good = { open: ['A mı, B mi?'], quality: 30, impact: 45, suggestion: "A'yı uygula" }
+  const good = { open: ['A mı, B mi?'], quality: 30, impact: 45, risky: false, suggestion: "A'yı uygula" }
 
   test('düz ve kod bloğu içindeki JSON okunur', () => {
     assert.deepEqual(parseVerdict(JSON.stringify(good)), good)

@@ -13,11 +13,12 @@ import { handleStop } from '../scripts/stop.mjs'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STOP_SCRIPT = path.join(ROOT, 'scripts', 'stop.mjs')
 
-const CLEAR = { open: [], quality: 88, impact: 91, suggestion: '' }
+const CLEAR = { open: [], quality: 88, impact: 91, risky: false, suggestion: '' }
 const OPEN = {
   open: ['Hangi hata?'],
   quality: 35,
   impact: 45,
+  risky: false,
   suggestion: 'Login ekranında [boş ekran hatasını] düzelt.',
 }
 

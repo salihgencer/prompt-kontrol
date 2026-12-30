@@ -17,6 +17,7 @@ const OPEN_GUESSED = {
   open: ['Hangi hata?'],
   quality: 30,
   impact: 40,
+  risky: false,
   suggestion: 'Login ekranındaki hatayı düzelt: [şifre doğruyken giriş olmuyor]. [Login testlerini çalıştır.]',
 }
 
@@ -197,6 +198,26 @@ describe('handlePreInvocation', () => {
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
+  test('otomatik modda riskli açık karar yine sorulur; risk bilgisi yoksa riskli sayılır', async () => {
+    for (const [risky, isAsked] of [[true, true], [undefined, true], [false, false]]) {
+      const sandbox = makeSandbox()
+      const binDir = makeFakeBinDir({
+        agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, risky }))})`,
+      })
+      try {
+        const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+        const res = await handlePreInvocation(basePayload(sandbox), env)
+        const text = res.injectSteps.map(s => s.systemMessage.systemMessage).join('\n')
+        assert.equal(text.includes('call `ask_question` once'), isAsked, String(risky))
+        assert.equal(text.includes('Auto-apply mode is active'), !isAsked, String(risky))
+        if (isAsked) assert.deepEqual(await handlePreInvocation(basePayload(sandbox), env), {})
+      } finally {
+        fs.rmSync(sandbox.base, { recursive: true, force: true })
+        fs.rmSync(binDir, { recursive: true, force: true })
+      }
     }
   })
 
