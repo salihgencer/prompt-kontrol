@@ -7,12 +7,7 @@ import { collectContext } from './lib/context.mjs'
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
-import { isControlOff, readTurnState, resolveStateDir, writeTurnState } from './lib/state.mjs'
-
-function resolveMode(env) {
-  const raw = (env?.PROMPT_KONTROL_MODE || 'auto').trim().toLowerCase()
-  return raw === 'ask' ? 'ask' : 'auto'
-}
+import { isControlOff, readTurnState, resolveMode, resolveStateDir, writeTurnState } from './lib/state.mjs'
 
 function writeLastError(errors, env) {
   if (!Array.isArray(errors) || errors.length === 0) return

@@ -12,26 +12,51 @@ function stateFilePath(env) {
   return path.join(resolveStateDir(env), 'state.json')
 }
 
-export function isControlOff(env = process.env) {
+function readState(env) {
   try {
-    const raw = fs.readFileSync(stateFilePath(env), 'utf8')
-    const parsed = JSON.parse(raw)
-    return parsed?.off === true
+    const parsed = JSON.parse(fs.readFileSync(stateFilePath(env), 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
   } catch {
-    return false
+    return {}
   }
 }
 
-export function setControlOff(isOff, env = process.env) {
-  const dir = resolveStateDir(env)
-  const file = path.join(dir, 'state.json')
+/** Merges, so switching the check off keeps the chosen mode and vice versa. */
+function patchState(patch, env) {
   try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, JSON.stringify({ off: Boolean(isOff) }, null, 2) + '\n', 'utf8')
+    fs.mkdirSync(resolveStateDir(env), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(
+      stateFilePath(env),
+      JSON.stringify({ ...readState(env), ...patch }, null, 2) + '\n',
+      'utf8',
+    )
   } catch {
     // Fail open if directory is read-only.
   }
+}
+
+export function isControlOff(env = process.env) {
+  return readState(env).off === true
+}
+
+export function setControlOff(isOff, env = process.env) {
+  patchState({ off: Boolean(isOff) }, env)
   return Boolean(isOff)
+}
+
+/** The mode forced by PROMPT_KONTROL_MODE, or null when it is unset or unknown. */
+export function modeFromEnv(env = process.env) {
+  const raw = env?.PROMPT_KONTROL_MODE?.trim().toLowerCase()
+  return raw === 'ask' || raw === 'auto' ? raw : null
+}
+
+/** `ask` unless the person turned auto-apply on: a rewrite never runs unapproved by default. */
+export function resolveMode(env = process.env) {
+  return modeFromEnv(env) ?? (readState(env).mode === 'auto' ? 'auto' : 'ask')
+}
+
+export function setMode(mode, env = process.env) {
+  patchState({ mode: mode === 'auto' ? 'auto' : 'ask' }, env)
 }
 
 function turnStatePath(artifactDir) {
