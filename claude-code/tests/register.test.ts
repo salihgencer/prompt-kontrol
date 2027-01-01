@@ -3,6 +3,8 @@ import type { On } from 'claude-code'
 
 const VAGUE = 'login ekranındaki hatayı hemen düzelt'
 const SUGGESTION = 'Login ekranında Apple ile girişteki boş ekran hatasını düzelt'
+/** SUGGESTION with one word changed by hand. */
+const EDITED = 'Login ekranında Google ile girişteki boş ekran hatasını düzelt'
 const GUESSED = 'Login ekranındaki hatayı düzelt: [şifre doğruyken giriş olmuyor]. [Login testlerini çalıştır.]'
 const open = { open: ['Hangi hata?'], quality: 30, impact: 40, suggestion: SUGGESTION }
 const clear = { open: [], quality: 90, impact: 85, suggestion: '' }
@@ -190,8 +192,8 @@ describe('seçenekler', () => {
     await seen.clock.advance(200)
     expect(seen.box).toBe(SUGGESTION)
 
-    await $.prompt.submit(typed('düzenlenmiş uzun bir öneri metni'))
-    expect(seen.sent).toEqual(['düzenlenmiş uzun bir öneri metni'])
+    await $.prompt.submit(typed(EDITED))
+    expect(seen.sent).toEqual([EDITED])
     expect(seen.checked.length).toBe(1)
 
     await $.prompt.submit(typed('bambaşka uzun bir istek daha'))
@@ -213,7 +215,7 @@ describe('seçenekler', () => {
     expect(seen.box).toBe(SUGGESTION)
     expect(seen.logs).toEqual([])
 
-    await $.prompt.submit(typed('düzenlenmiş uzun bir öneri metni'))
+    await $.prompt.submit(typed(EDITED))
     expect(seen.checked.length).toBe(1)
   })
 
@@ -287,7 +289,6 @@ describe('seçenekler', () => {
   for (const [name, edited, count] of [
     ['bir tahmin olduğu gibi kaldıysa not gider', 'Login: [şifre yanlışken çöküyor]. [Login testlerini çalıştır.]', 1],
     ['bütün tahminler değiştiyse not gitmez', 'Login: [şifre yanlışken çöküyor].', 0],
-    ['satır silinip başka şey yazıldıysa not gitmez', 'README dosyasını güncelle', 0],
   ] as const) {
     test(`satıra alınan öneride ${name}`, async ($, on) => {
       const seen = engine(on, { verdict: { ...open, suggestion: GUESSED }, answer: 'Öneriyi satıra al' })
@@ -298,6 +299,68 @@ describe('seçenekler', () => {
       expect(seen.notes[0]?.length).toBe(count)
     })
   }
+
+  for (const [name, text] of [
+    ['satır silinip başka şey yazıldıysa', 'README dosyasını güncelle'],
+    ['riskli başka bir iş yazıldıysa', 'eski kayıtları sil'],
+    ['öneriye riskli bir iş eklendiyse', `${SUGGESTION} ve eski kayıtları sil`],
+  ] as const) {
+    test(`satıra al: ${name} yine kontrol edilir`, async ($, on) => {
+      const seen = engine(on, { answer: 'Öneriyi satıra al' })
+      await $.prompt.submit(typed(VAGUE))
+      await seen.clock.advance(5_000)
+      await $.prompt.submit(typed(text))
+      expect(seen.checked.length).toBe(2)
+      expect(seen.sent).toEqual([])
+    })
+  }
+
+  for (const [name, second, text, count] of [
+    ['benimkini gönder', { answer: 'Benimkini gönder' }, `${GUESSED} ve eski kayıtları sil`, 1],
+    ['ayrıntı yazıldı', { answer: 'Yalnız 2020 öncesi' }, `${GUESSED} ve eski kayıtları sil`, 1],
+    ['denetçi net buldu', { verdict: clear }, `${GUESSED} ve eski kayıtları sil`, 1],
+    ['başka bir iş yazıldı', { answer: 'Benimkini gönder' }, 'README dosyasını güncelle', 0],
+  ] as const) {
+    test(`satıra alınan öneri yeniden kontrol edilince kalan tahmin Claude'a söylenir: ${name}`, async ($, on) => {
+      const setup: Setup = { verdict: { ...open, suggestion: GUESSED }, answer: 'Öneriyi satıra al' }
+      const seen = engine(on, setup)
+      await $.prompt.submit(typed(VAGUE))
+      await seen.clock.advance(5_000)
+      Object.assign(setup, second)
+      await $.prompt.submit(typed(text))
+      expect(seen.checked.length).toBe(2)
+      expect(seen.sent[0]?.startsWith(text)).toBe(true)
+      expect(seen.notes[0]?.length).toBe(count)
+    })
+  }
+
+  for (const [name, answer, text] of [
+    ['satırdaki öneri', 'Öneriyi satıra al', SUGGESTION],
+    ['Esc ile dönen metin', null, VAGUE],
+  ] as const) {
+    test(`/clear sonrası ${name} yeniden kontrol edilir`, async ($, on) => {
+      const seen = engine(on, { answer })
+      on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+      await $.prompt.submit(typed(VAGUE))
+      await seen.clock.advance(5_000)
+      await ($ as unknown as { session: { end: (e: object) => Promise<unknown> } }).session.end({
+        reason: 'clear',
+        sessionId: 's1',
+        resume: { id: 's1' },
+      })
+      await $.prompt.submit(typed(text))
+      expect(seen.checked.length).toBe(2)
+    })
+  }
+
+  test('satıra alınan öneri !! ile gönderilirse de tahmin notu gider', async ($, on) => {
+    const seen = engine(on, { verdict: { ...open, suggestion: GUESSED }, answer: 'Öneriyi satıra al' })
+    await $.prompt.submit(typed(VAGUE))
+    await seen.clock.advance(5_000)
+    await $.prompt.submit(typed(`${GUESSED} !!`))
+    expect(seen.sent).toEqual([GUESSED])
+    expect(seen.notes[0]?.length).toBe(1)
+  })
 
   test('serbest yazılan ayrıntı prompta eklenir', async ($, on) => {
     const seen = engine(on, { answer: 'Apple girişi boş kalıyor' })

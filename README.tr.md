@@ -43,7 +43,7 @@ Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak iç
 
 ## Kullanım
 
-- **Öneriyi satıra al:** metin satıra gelir, düzeltip gönderirsin.
+- **Öneriyi satıra al:** metin satıra gelir, düzeltip gönderirsin. Yeniden kontrol edilmez; yerine başka bir şey yazarsan, riskli bir iş eklersen veya `/clear` ile baştan başlarsan edilir.
 - **Öneriyi gönder** / **Benimkini gönder:** beklemeden gider.
 - **Esc:** hiçbir şey gitmez, metnin satırda kalır.
 - Sona `!!` koy: o prompt kontrolsüz gider.

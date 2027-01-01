@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { guesses, isLong, isTimeable, mayGoUnattended, mayHarm, parseVerdict, stripBypass } from '../hooks/rules'
+import { guesses, isEditOf, isLong, isTimeable, mayGoUnattended, mayHarm, parseVerdict, stripBypass } from '../hooks/rules'
 
 describe('stripBypass', () => {
   test('sondaki !! silinir ve kontrol atlanır', () => {
@@ -125,6 +125,42 @@ describe('mayGoUnattended', () => {
   ] as const) {
     test(`${name}: gidemez`, () => expect(mayGoUnattended(prompt, { ...verdict, open: [...verdict.open] })).toBe(false))
   }
+})
+
+describe('isEditOf', () => {
+  const suggestion = 'Login ekranındaki hatayı düzelt: [şifre doğruyken giriş olmuyor]. [Login testlerini çalıştır.]'
+
+  test('değiştirilen, kısaltılan ve uzatılan öneri hâlâ öneridir', () => {
+    for (const text of [
+      suggestion,
+      'Login ekranındaki hatayı düzelt: [şifre yanlışken çöküyor].',
+      'Login ekranındaki hatayı düzelt',
+      `${suggestion} Ayrıca düğmenin rengini koyu mavi yap, başlığı ortala, kenar boşluğunu azalt ve ekran okuyucu etiketlerini ekle.`,
+    ]) {
+      expect(isEditOf(suggestion, text)).toBe(true)
+    }
+  })
+  test('tahminlerin yerine kişinin kendi kararı yazılırsa da öneridir', () => {
+    const guessed = 'Handle empty input [in the main user-facing form] by [blocking submission and showing an inline message].'
+    expect(isEditOf(guessed, 'Handle empty input on the settings page by keeping the last saved value, no message needed.')).toBe(true)
+  })
+  test('büyük harfle yazılan İngilizce sözcük de aynı sözcüktür', () => {
+    expect(isEditOf('Import Invoices', 'import invoices')).toBe(true)
+    expect(isEditOf('It Is broken', 'It Is slow')).toBe(false)
+  })
+  test('ortak işlev sözcükleri iki isteği aynı yapmaz', () => {
+    const guessed = 'Handle empty input [in the main user-facing form] by [blocking submission and showing an inline message].'
+    expect(isEditOf(guessed, 'handle the error case in the search')).toBe(false)
+    expect(isEditOf('Bu ekranı ve bir de menüyü düzelt', 'bu testi ve bir de belgeyi yaz')).toBe(false)
+  })
+  test('yerine yazılan başka istek ve sonradan eklenen riskli iş öneri sayılmaz', () => {
+    for (const text of ['README dosyasını güncelle', 'devam', 'düzelt', 'testlerini sil', `${suggestion} Sonra main'e push et.`, '']) {
+      expect(isEditOf(suggestion, text)).toBe(false)
+    }
+  })
+  test('öneri zaten riskliyse düzenlenmesi yeniden sorulmaz', () => {
+    expect(isEditOf('Eski kayıtları sil: [30 günden eski].', 'Eski kayıtları sil: 60 günden eski')).toBe(true)
+  })
 })
 
 test('isTimeable yalnız sözcük listesinin bildiği dillerde izin verir', () => {

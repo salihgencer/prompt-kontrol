@@ -43,7 +43,7 @@ Claude Code does not update third-party sources by itself. To turn that on: `/pl
 
 ## Use
 
-- **Edit the suggestion:** the text goes to the prompt box, you correct it and send it.
+- **Edit the suggestion:** the text goes to the prompt box, you correct it and send it. It is not checked again, unless you type something else in its place, add risky work to it or start over with `/clear`.
 - **Send the suggestion** / **Send mine:** goes out right away.
 - **Esc:** nothing is sent, your text stays in the prompt box.
 - End with `!!`: that prompt goes out unchecked.

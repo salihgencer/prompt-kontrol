@@ -4,7 +4,7 @@ import { collectContext } from './context'
 import { MESSAGES, commandWords, language, messages, runLanguageCommand } from './messages'
 import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
-import { guesses, isLong, mayGoUnattended, stripBypass } from './rules'
+import { guesses, isEditOf, isLong, mayGoUnattended, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 import { inEnglish, runTranslateCommand, translate } from './translate'
@@ -139,7 +139,7 @@ function withNote(e: PromptSubmitInput, text: string, suggestion: string): Promp
 export const register: Register = on => {
   registerTimed(on)
 
-  /** The suggestion now in the box: the next prompt is its edit, not checked again. */
+  /** The suggestion now in the box: the next prompt is not checked again when it is an edit of it. */
   let editing: string | null = null
   /** What went back to the box on Esc: sent again unchanged, it goes through. */
   let returned: string | null = null
@@ -165,6 +165,14 @@ export const register: Register = on => {
     return { text }
   })
 
+  // `/clear` too: what was settled there is not settled in the next conversation.
+  on('session.end', ($, e, next) => {
+    editing = null
+    returned = null
+
+    return next(e)
+  })
+
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind !== 'composer' || e.command !== undefined) return next(e)
 
@@ -173,21 +181,21 @@ export const register: Register = on => {
     editing = null
     returned = null
 
+    const own = edited === null ? e : withNote(e, e.text, edited)
     // The reviewer does not see images, so "fix this" would always look vague.
     const isChecked = e.turnId === undefined && (e.attachments ?? []).length === 0
-    if (!isChecked) return next(edited === null ? e : withNote(e, e.text, edited))
+    if (!isChecked) return next(own)
 
     const { text, bypass } = stripBypass(e.text)
-    if (bypass) return next({ ...e, text })
-    if (edited !== null) return next(await inEnglish($, withNote(e, e.text, edited)))
-    if (wasReturned) return next(await inEnglish($, e))
+    if (bypass) return next({ ...own, text })
+    if (wasReturned || (edited !== null && isEditOf(edited, text))) return next(await inEnglish($, own))
 
     // Beside the check, since most prompts are clear and then go at once.
     const mine = translate($, e.text)
     const spoken = await language($)
     const m = MESSAGES[spoken]
     const verdict = await check($, m, text)
-    if (verdict === null) return next(await inEnglish($, e, mine))
+    if (verdict === null) return next(await inEnglish($, own, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
     const seconds = suggestion !== '' && mayGoUnattended(text, verdict) ? await waitSeconds($) : 0
@@ -219,7 +227,7 @@ export const register: Register = on => {
         ? timed.label
         : null
 
-    if (answer === m.sendMine) return next(await inEnglish($, e, mine))
+    if (answer === m.sendMine) return next(await inEnglish($, own, mine))
     if (answer === m.sendSuggestion) return next(await inEnglish($, withNote(e, suggestion, suggestion)))
     if (answer === m.editSuggestion) {
       $.clock.after(0, async () => {
@@ -237,6 +245,6 @@ export const register: Register = on => {
       return { drop: m.droppedForMine }
     }
 
-    return next(await inEnglish($, { ...e, text: `${text}\n\n${answer}` }))
+    return next(await inEnglish($, { ...own, text: `${text}\n\n${answer}` }))
   })
 }
