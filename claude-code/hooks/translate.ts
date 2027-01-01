@@ -1,5 +1,6 @@
 import type { EngineInterface, PromptSubmitInput } from 'claude-code'
 
+import { commandWords, messages } from './messages'
 import { withLimit } from './reviewer'
 import { guesses, isLong } from './rules'
 
@@ -91,24 +92,24 @@ export async function inEnglish(
   e: PromptSubmitInput,
   started: Promise<Translation | null> = translate($, e.text),
 ): Promise<PromptSubmitInput> {
-  if (await isOn($)) $.ui.status('İngilizceye çevriliyor…')
+  const m = await messages($)
+  if (await isOn($)) $.ui.status(m.translating)
   const translation = await started
   $.ui.status(undefined)
-  if (translation?.kind === 'failed') $.ui.toast('Çevrilemedi, yazıldığı gibi gitti')
+  if (translation?.kind === 'failed') $.ui.toast(m.translateFailed)
   if (translation?.kind !== 'english') return e
 
-  $.ui.log(`Claude'a İngilizcesi gitti. Aslı:\n${e.text}`)
+  $.ui.log(m.translated(e.text))
   return { ...e, text: translation.text, context: [...(e.context ?? []), ORIGINAL_NOTE(e.text)] }
 }
 
 /** Answers `/prompt-kontrol çeviri …`; null when the words are not about translation. */
 export async function runTranslateCommand($: EngineInterface, args: string): Promise<string | null> {
-  const match = /^(?:çeviri|ceviri|translate)(?:\s+(?:(aç|ac|on)|kapat|off))?$/.exec(args.trim().toLocaleLowerCase('tr'))
+  const match = /^(?:çeviri|ceviri|translate)(?:\s+(?:(aç|ac|on)|kapat|off))?$/.exec(commandWords(args))
   if (match === null) return null
   if (/\s/.test(match[0])) await $.store.set(STORE_KEY, match[1] !== undefined)
 
-  if ((await $.store.get(STORE_KEY)) !== true) return 'Çeviri kapalı: mesajların yazdığın dilde gider.'
-  return (await isOn($))
-    ? 'Çeviri açık: mesajların Claude\'a İngilizce gider, aslı sohbette görünür.'
-    : 'Çeviri açık ama prompt kontrolü kapalı olduğu için çalışmıyor. Açmak için: /prompt-kontrol'
+  const m = await messages($)
+  if ((await $.store.get(STORE_KEY)) !== true) return m.translateOff
+  return (await isOn($)) ? m.translateOn : m.translateIdle
 }

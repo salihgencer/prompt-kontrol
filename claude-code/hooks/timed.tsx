@@ -2,19 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, Timer } from 'claude-code'
 
 import type { TimedQuestion } from '../types'
+import { MESSAGES, commandWords, messages } from './messages'
 
 const PANE = 'prompt-kontrol'
 const SECOND_MS = 1_000
-const STOP = 'Sayacı durdur'
-const COUNTING = (left: number) => `Öneri ${left} sn sonra gönderilecek. Bir tuşa basarsan sayaç durur.`
-/** Claude Code's own dialog has a free text field, the pane does not. */
-export const ADD_DETAIL = 'Ayrıntı ekle'
 
 const MIN_SECONDS = 5
 const MAX_SECONDS = 600
-const USAGE = `Kullanım: /prompt-kontrol (aç/kapat) · /prompt-kontrol süre 30 (${MIN_SECONDS}-${MAX_SECONDS} saniye) · /prompt-kontrol süre kapat · /prompt-kontrol çeviri aç (veya kapat)`
 
-const question = atom({ plugin: 'prompt-kontrol', key: 'question' } as const, null, { shape: 'question-1' })
+const question = atom({ plugin: 'prompt-kontrol', key: 'question' } as const, null, { shape: 'question-2' })
 
 export type TimedAnswer = { kind: 'picked'; label: string } | { kind: 'dismissed' } | { kind: 'time-up' }
 
@@ -37,21 +33,21 @@ export async function waitSeconds($: EngineInterface): Promise<number> {
 
 /** Answers `/prompt-kontrol <args>`, args not empty. */
 export async function runWaitCommand($: EngineInterface, args: string): Promise<string> {
-  const match = /^(?:süre|sure)(?:\s+(\S+)(?:\s*(?:sn|saniye))?)?$/.exec(args.trim().toLocaleLowerCase('tr'))
-  if (match === null) return USAGE
+  const m = await messages($)
+  const usage = m.usage(MIN_SECONDS, MAX_SECONDS)
+  const match = /^(?:süre|sure|timer)(?:\s+(\S+)(?:\s*(?:sn|saniye|s|sec|seconds))?)?$/.exec(commandWords(args))
+  if (match === null) return usage
 
   const value = match[1]
-  if (value === 'kapat') await $.store.set('wait-seconds', 0)
+  if (value === 'kapat' || value === 'off') await $.store.set('wait-seconds', 0)
   else if (value !== undefined) {
     const seconds = /^\d+$/.test(value) ? Number(value) : 0
-    if (seconds < MIN_SECONDS || seconds > MAX_SECONDS) return USAGE
+    if (seconds < MIN_SECONDS || seconds > MAX_SECONDS) return usage
     await $.store.set('wait-seconds', seconds)
   }
 
   const seconds = await waitSeconds($)
-  return seconds === 0
-    ? 'Süre kapalı: öneri sen cevap verene kadar bekler.'
-    : `${seconds} saniye cevap vermezsen öneri gönderilecek. Riskli işlerde yine beklenir.`
+  return seconds === 0 ? m.waitOff : m.waitOn(seconds)
 }
 
 /** Rows `text` takes at `columns`, broken between words as the pane breaks it. */
@@ -76,8 +72,9 @@ function rowsOf(text: string, columns: number): number {
 
 /** Rows down to the end of the suggestion: count, buttons, hint, gap and heading first. */
 function rowsToSuggestion(shown: Omit<TimedQuestion, 'left'>, columns: number): number {
-  const buttons = [...shown.options.map(label => `1: ${label}`), STOP, 'Esc: vazgeç'].join('  ')
-  return rowsOf(COUNTING(MAX_SECONDS), columns) + rowsOf(buttons, columns) + 3 + rowsOf(shown.suggestion, columns)
+  const m = MESSAGES[shown.language]
+  const buttons = [...shown.options.map(label => `1: ${label}`), m.stopCount, m.cancel].join('  ')
+  return rowsOf(m.counting(MAX_SECONDS), columns) + rowsOf(buttons, columns) + 3 + rowsOf(shown.suggestion, columns)
 }
 
 function rowsFor(shown: Omit<TimedQuestion, 'left'>): number {
@@ -86,7 +83,7 @@ function rowsFor(shown: Omit<TimedQuestion, 'left'>): number {
 
 /**
  * Asks in a pane that answers `time-up` after `seconds`; a key, a click on
- * `STOP` or text in the prompt box stops the count for good. Null when no pane
+ * the stop button or text in the prompt box stops the count for good. Null when no pane
  * can be shown, or one is already asking: ask without a limit then.
  */
 export async function askTimed(
@@ -171,6 +168,7 @@ export function registerTimed(on: On): void {
     const { Box, Button, Text } = $.ui.resolve(e)
     const now = await read($, question)
     if (now === null) return <Box />
+    const m = MESSAGES[now.language]
     const isCut = rowsToSuggestion(now, e.props.bodyColumns) > e.props.scroll.bodyRows
     if (live !== null) live.isCut = isCut
 
@@ -179,9 +177,7 @@ export function registerTimed(on: On): void {
     return (
       <Box flexDirection="column">
         <Text color={now.left === null ? undefined : 'warning'}>
-          {now.left === null
-            ? 'Sayaç durdu, cevabını bekliyor.'
-            : COUNTING(now.left)}
+          {now.left === null ? m.countStopped : m.counting(now.left)}
         </Text>
         <Box flexDirection="row" flexWrap="wrap" columnGap={2}>
           {now.options.map((label, i) => (
@@ -190,21 +186,21 @@ export function registerTimed(on: On): void {
             </Button>
           ))}
           {now.left !== null && (
-            <Button key={STOP} plain dimColor onPress={() => live?.stop()}>
-              {STOP}
+            <Button key={m.stopCount} plain dimColor onPress={() => live?.stop()}>
+              {m.stopCount}
             </Button>
           )}
-          <Text dimColor>Esc: vazgeç</Text>
+          <Text dimColor>{m.cancel}</Text>
         </Box>
         {e.surface === 'terminal' && !e.props.isFocused && (
-          <Text dimColor>Rakamla seçmek için panele tıkla ya da ctrl+x tab.</Text>
+          <Text dimColor>{m.focusHint}</Text>
         )}
         <Box flexDirection="column" marginTop={1}>
-          <Text bold>{now.hasGuess ? 'Öneri ([ ] içindekiler tahmin)' : 'Öneri'}</Text>
+          <Text bold>{m.suggestion(now.hasGuess)}</Text>
           <Text>{now.suggestion}</Text>
         </Box>
         <Box flexDirection="column" marginTop={1}>
-          <Text bold>Açık kalan · {now.score}</Text>
+          <Text bold>{m.stillOpen} · {now.score}</Text>
           {now.open.map(one => (
             <Text key={one}>- {one}</Text>
           ))}

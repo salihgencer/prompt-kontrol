@@ -9,7 +9,7 @@ type Setup = { verdict?: unknown; isUnplaced?: boolean; answer?: string }
 
 function engine(on: On, setup: Setup = {}) {
   const clock = mock.clock(on)
-  mock.store(on)
+  mock.store(on, { language: 'tr' })
   const seen = {
     clock,
     sent: [] as string[],
