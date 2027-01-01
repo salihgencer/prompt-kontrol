@@ -7,6 +7,7 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { getReport, upsertLearning } from '../scripts/lib/db.mjs'
+import { setHistoryOff } from '../scripts/lib/state.mjs'
 import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
 import { handleStop } from '../scripts/stop.mjs'
 
@@ -334,6 +335,40 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
         assert.equal(row.outcome, outcome, name)
         assert.equal(row.userResponse, response, name)
         assert.equal(row.assistantReply, 'Bitti.', name)
+      } finally {
+        fs.rmSync(sandbox.base, { recursive: true, force: true })
+        fs.rmSync(binDir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  test('cevaplanan sorudan sonra aynı kısa mesaj yeniden kontrol edilir, vazgeçilen edilmez', async () => {
+    const step = (type, extra) => JSON.stringify({ step_index: 1, source: 'MODEL', type, status: 'DONE', ...extra })
+    const call = step('PLANNER_RESPONSE', { tool_calls: [{ name: 'ask_question', args: { questions: 'Kalite 35 · Etki 45 (tahmin) Ne yapalım?' } }] })
+    const said = text => step('USER_INPUT', { content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` })
+    for (const [answer, isHistoryOn, isAskedAgain] of [
+      ['Öneriyi uygula', true, true],
+      ['Benimkini olduğu gibi uygula', true, true],
+      ['Öneriyi uygula', false, true],
+      ['Vazgeç, düzenleyip yeniden yazacağım', true, false],
+      ['Vazgeç, düzenleyip yeniden yazacağım', false, false],
+    ]) {
+      const sandbox = makeSandbox()
+      const transcriptPath = path.join(sandbox.artifactDir, 'transcript.jsonl')
+      const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})` })
+      const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const payload = { conversationId: 'c', cwd: sandbox.projectDir, transcriptPath, artifactDirectoryPath: sandbox.artifactDir }
+      const send = () => handlePreInvocation({ ...payload, invocationNum: 0, lastUserInput: 'devam' }, env)
+      try {
+        setHistoryOff(!isHistoryOn, env)
+        fs.writeFileSync(transcriptPath, said('devam'))
+        assert.ok((await send()).injectSteps)
+        const turn = [said('devam'), call, step('GENERIC', { content: `A1: ${answer}` }), step('PLANNER_RESPONSE', { content: 'Bitti.' })]
+        fs.writeFileSync(transcriptPath, turn.join('\n'))
+        await handleStop(payload, env)
+        assert.equal((await getReport({ days: 1 }, env)).recent.length, isHistoryOn ? 1 : 0)
+        fs.writeFileSync(transcriptPath, [...turn, said('devam')].join('\n'))
+        assert.equal((await send()).injectSteps !== undefined, isAskedAgain, `${answer}, kayıt ${isHistoryOn}`)
       } finally {
         fs.rmSync(sandbox.base, { recursive: true, force: true })
         fs.rmSync(binDir, { recursive: true, force: true })
