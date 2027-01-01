@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
 import { distillLearnings } from '../scripts/report.mjs'
+import { agySays } from './fake-agy.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const HOOK_SCRIPT = path.join(ROOT, 'scripts', 'pre-invocation.mjs')
@@ -180,7 +181,7 @@ describe('handlePreInvocation', () => {
   test('açık nokta yoksa sadece user_markdown puanı döner, modele metin gitmez', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+      agy: agySays(CLEAR),
     })
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
@@ -206,7 +207,7 @@ describe('handlePreInvocation', () => {
   test('auto modda açık karar varsa dış pencere/ask_question açmadan öneriyi doğrudan uygular ve sohbette gösterir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+      agy: agySays(OPEN_GUESSED),
     })
     try {
       const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
@@ -230,7 +231,7 @@ describe('handlePreInvocation', () => {
   test('varsayılan modda ask_question + GUESS_NOTE enjekte edilir; aynı metin tekrar sorulmaz', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+      agy: agySays(OPEN_GUESSED),
     })
     try {
       const env = {
@@ -262,7 +263,7 @@ describe('handlePreInvocation', () => {
     for (const [risky, isAsked] of [[true, true], [undefined, true], [false, false]]) {
       const sandbox = makeSandbox()
       const binDir = makeFakeBinDir({
-        agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, risky }))})`,
+        agy: agySays({ ...OPEN_GUESSED, risky }),
       })
       try {
         const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
@@ -292,7 +293,7 @@ describe('handlePreInvocation', () => {
     await Promise.all(cases.map(async ([name, lastUserInput, verdict]) => {
       const sandbox = makeSandbox()
       const binDir = makeFakeBinDir({
-        agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, ...verdict }))})`,
+        agy: agySays({ ...OPEN_GUESSED, ...verdict }),
       })
       try {
         const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
@@ -310,7 +311,7 @@ describe('handlePreInvocation', () => {
   test('otomatik modda önerisi gelmeyen kısa prompta uzun metin denmez, kişinin tercihi diye öğrenilmez', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, suggestion: '' }))})`,
+      agy: agySays({ ...OPEN_GUESSED, suggestion: '' }),
     })
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     const textOf = res =>
@@ -336,7 +337,7 @@ describe('handlePreInvocation', () => {
     const sandbox = makeSandbox()
     const calls = path.join(sandbox.base, 'calls')
     const binDir = makeFakeBinDir({
-      agy: `require('node:fs').appendFileSync(${JSON.stringify(calls)}, 'x'); process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+      agy: agySays(OPEN_GUESSED, `require('node:fs').appendFileSync(${JSON.stringify(calls)}, 'x')`),
     })
     const step = (type, content) => JSON.stringify({ step_index: 1, source: 'MODEL', type, status: 'DONE', content })
     const asked = text => step('USER_INPUT', `<USER_REQUEST>\n${text}\n</USER_REQUEST>`)
@@ -367,7 +368,7 @@ describe('handlePreInvocation', () => {
 
   test('görselli mesaj kontrol edilmez, sesle yazılan edilir', async () => {
     const sandbox = makeSandbox()
-    const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})` })
+    const binDir = makeFakeBinDir({ agy: agySays(OPEN_GUESSED) })
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
     const write = media =>
@@ -420,7 +421,7 @@ describe('handlePreInvocation', () => {
 
   test('dosya yoluyla başlayan mesaj komut sayılmaz', async () => {
     const sandbox = makeSandbox()
-    const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})` })
+    const binDir = makeFakeBinDir({ agy: agySays(CLEAR) })
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
     try {
@@ -437,7 +438,7 @@ describe('handlePreInvocation', () => {
   test('oto aç/kapat modu kalıcı değiştirir, kontrolü kapatıp açmak modu bozmaz, ortam değişkeni önceliklidir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+      agy: agySays(OPEN_GUESSED),
     })
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const toggle = (args, extra = {}) =>
@@ -485,7 +486,7 @@ describe('handlePreInvocation', () => {
   test('uzun promptta (>2000 karakter) öneri metni gösterilmez, açık noktalar bağlam olarak verilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
+      agy: agySays(OPEN_GUESSED),
     })
     try {
       const res = await handlePreInvocation(
@@ -562,7 +563,7 @@ describe('CLI giriş noktaları (pre-invocation.mjs & toggle.mjs)', () => {
     fs.symlinkSync(HOOK_SCRIPT, symlinkPath)
 
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+      agy: agySays(CLEAR),
     })
     const skillEnv = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const hookEnv = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PLUGIN_DATA: pluginDataDir }
