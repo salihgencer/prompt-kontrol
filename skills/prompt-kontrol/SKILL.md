@@ -22,5 +22,6 @@ Run `scripts/toggle.mjs` or `scripts/report.mjs` from the plugin root for what t
 - Learn repeated patterns (`learn [list|clear]`, `ogren [liste|temizle]`): `node --no-warnings scripts/report.mjs learn [list|clear|project|global]`
 - Clear the history (`clear <days|all>`, `temizle <gün|hepsi>`): `node --no-warnings scripts/report.mjs clear <days|all>`
   - **Safety rule:** when the user typed only `clear` or `temizle`, never add `all` yourself. Run the command without a value and ask the user how much to delete.
+- Any other word (`help`, `yardım`, `timer 30`): `node --no-warnings scripts/toggle.mjs help`. It shows the usage and changes nothing.
 
 Note: the scripts are in the plugin's root folder (`<plugin-root>/scripts/`). When the working directory is another one, use the `scripts/` folder two levels above this skill file.

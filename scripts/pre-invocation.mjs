@@ -24,26 +24,55 @@ function isCommand(text) {
   return /^\/[^\s/]*(?:\s|$)/.test(text)
 }
 
-/** A pasted screenshot arrives as the absolute path of its file. */
-const IMAGE_PATH = /(?:^|[\s"'`(])\/[^\n]*?\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?)(?![\w.])/i
+const PATH_START = /(?<=^|[\s"'`(])\//g
+const IMAGE_END = /\.(?:png|jpe?g|gif|webp|heic|bmp|tiff?)(?![\w.])/gi
+const MAX_PATH = 1_024
+const MAX_PATHS = 200
 
-/**
- * Whether there is nothing to check: the agent started this turn by itself, or
- * the message has an attachment, which the reviewer cannot see.
- */
-function isUnchecked(transcriptPath, prompt, handledHash) {
-  if (IMAGE_PATH.test(prompt)) return true
-  if (!transcriptPath) return false
+function isFile(file) {
   try {
-    const transcript = fs.readFileSync(transcriptPath, 'utf8')
-    if (hasAttachment(transcript, prompt)) return true
-    const answered = answeredMessage(transcript)
-    if (answered === null) return false
-    // Another text is a new message the transcript does not hold yet.
-    return answered === prompt || hashText(prompt) === handledHash
+    return fs.statSync(file).isFile()
   } catch {
     return false
   }
+}
+
+/**
+ * A pasted screenshot arrives as the absolute path of its file. Only the disk
+ * tells `/tmp/My shot.png` from "empty /var/data and replace logo.png".
+ */
+function hasImageFile(prompt) {
+  let tried = 0
+  for (const line of prompt.split('\n')) {
+    const ends = [...line.matchAll(IMAGE_END)].map(match => match.index + match[0].length)
+    if (ends.length === 0) continue
+    for (const { index } of line.matchAll(PATH_START)) {
+      for (const end of ends) {
+        if (end <= index || end - index > MAX_PATH) continue
+        if (++tried > MAX_PATHS) return false
+        if (isFile(line.slice(index, end).replace(/\\(.)/g, '$1'))) return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * Why there is nothing to check: the message is `old`, as the agent started
+ * this turn by itself, or has an `attachment`, which the reviewer cannot see.
+ */
+function skipReason(transcriptPath, prompt, handledHash) {
+  try {
+    const transcript = transcriptPath ? fs.readFileSync(transcriptPath, 'utf8') : ''
+    const answered = answeredMessage(transcript)
+    // Another text is a new message the transcript does not hold yet.
+    if (answered !== null && (answered === prompt || hashText(prompt) === handledHash)) return 'old'
+    if (hasAttachment(transcript, prompt)) return 'attachment'
+  } catch {
+    // No transcript to go by: the prompt itself still says enough.
+  }
+
+  return hasImageFile(prompt) ? 'attachment' : null
 }
 
 function writeLastError(errors, env) {
@@ -166,13 +195,13 @@ export async function handlePreInvocation(payload, env = process.env) {
     return {}
   }
 
-  if (isUnchecked(payload.transcriptPath, trimmed, turnState.handledHash)) {
-    clearStaleReview()
-    return {}
-  }
+  const skipped = skipReason(payload.transcriptPath, trimmed, turnState.handledHash)
+  if (skipped !== null) clearStaleReview()
+  if (skipped === 'old') return {}
   writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
     handledHash: hashText(trimmed),
   })
+  if (skipped === 'attachment') return userBadge(messages(env).skippedAttachment)
 
   const mode = resolveMode(env)
   const project = payload.cwd || payload.workspacePaths?.[0] || ''
@@ -197,9 +226,10 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'bypass',
       lastReviewHash: hashText(text),
     })
-    return hiddenInstruction(
+    const instruction = hiddenInstruction(
       `[prompt-kontrol] The user ended their prompt with \`!!\` to skip prompt checking. Ignore the trailing \`!!\` marker and execute this prompt directly:\n${text}`,
     )
+    return { injectSteps: [...userBadge(messages(env).skippedMark).injectSteps, ...instruction.injectSteps] }
   }
 
   if (turnState.lastAskedHash === hashText(trimmed)) {

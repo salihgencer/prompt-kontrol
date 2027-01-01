@@ -79,6 +79,38 @@ export function mayHarm(text: string): boolean {
   return [text.toLocaleLowerCase('tr'), text.toLowerCase()].some(one => HARM_TR.test(one) || HARM_EN.test(one))
 }
 
+/** Words that any two prompts may share. */
+const COMMON = new Set(
+  'a an and are as at be by for from in is it its of on or so that the this to with bir bu da de için ile mi şu ve'.split(' '),
+)
+
+function wordsOf(text: string): string[] {
+  // Turkish lower case turns the `I` of "Import" into `ı`.
+  const plain = text.toLocaleLowerCase('tr').replaceAll('ı', 'i')
+
+  return [...new Set(plain.match(/[\p{L}\p{N}]+/gu) ?? [])].filter(word => !COMMON.has(word))
+}
+
+/**
+ * Whether `text` is still the suggestion, edited, and not another prompt typed
+ * in its place: half the words of the shorter one are shared, with the [guesses],
+ * which are there to be replaced, or without them. Harm the suggestion did not
+ * name is new work, however much of the rest was kept.
+ */
+export function isEditOf(suggestion: string, text: string): boolean {
+  const now = wordsOf(text)
+  const isLike = (part: string) => {
+    const before = wordsOf(part)
+    const shared = before.filter(word => now.includes(word)).length
+    return shared >= 2 && shared * 2 >= Math.min(before.length, now.length)
+  }
+
+  return (
+    (isLike(suggestion) || isLike(suggestion.replace(/\[[^\]]*\]/g, ' '))) &&
+    (mayHarm(suggestion) || !mayHarm(text))
+  )
+}
+
 /** Whether `mayHarm` knows the language: in any other, nothing goes unattended. */
 export function isTimeable(language: string): boolean {
   return /^(?:tr|en)(?:-[a-z]+)?$/i.test(language)

@@ -37,7 +37,7 @@ export async function waitSeconds($: EngineInterface): Promise<number> {
 export async function runWaitCommand($: EngineInterface, args: string): Promise<string> {
   const m = await messages($)
   const usage = m.usage(MIN_SECONDS, MAX_SECONDS)
-  const match = /^(?:süre|sure|timer)(?:\s+(\S+)(?:\s*(?:sn|saniye|s|sec|seconds))?)?$/.exec(commandWords(args))
+  const match = /^(?:süre|sure|timer)(?:\s+(\S+?)(?:\s*(?:sn|saniye|s|sec|seconds))?)?$/.exec(commandWords(args))
   if (match === null) return usage
 
   const value = match[1]

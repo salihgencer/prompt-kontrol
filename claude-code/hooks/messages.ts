@@ -5,6 +5,8 @@ export type Language = 'tr' | 'en'
 const TR = {
   checking: 'Prompt kontrol ediliyor…',
   checkFailed: 'Prompt kontrol edilemedi, olduğu gibi gitti',
+  skippedMark: 'Sondaki !! nedeniyle kontrol edilmedi',
+  skippedAttachment: 'Ek olduğu için kontrol edilmedi',
   score: (quality: number, impact: number) => `Kalite ${quality} · Etki ${impact}`,
   estimate: '(tahmin)',
   stillOpen: 'Açık kalan',
@@ -35,9 +37,10 @@ const TR = {
   translated: (original: string) => `Claude'a İngilizcesi gitti. Aslı: ${original}`,
 
   commandDescription: 'Göndermeden önceki prompt kontrolünü açar veya kapatır',
-  commandHint: '[süre 30|çeviri aç|dil en]',
+  commandHint: '[aç|kapat|durum|süre 30|çeviri aç|dil en]',
   usage: (min: number, max: number) =>
-    `Kullanım: /prompt-kontrol (aç/kapat) · /prompt-kontrol süre 30 (${min}-${max} saniye) · /prompt-kontrol süre kapat · /prompt-kontrol çeviri aç (veya kapat) · /prompt-kontrol dil en (tr, oto)`,
+    `Kullanım: /prompt-kontrol aç (kapat, durum) · /prompt-kontrol süre 30 (${min}-${max} saniye) · /prompt-kontrol süre kapat · /prompt-kontrol çeviri aç (veya kapat) · /prompt-kontrol dil en (tr, oto)`,
+  status: (isOff: boolean): string => `Durum: ${isOff ? 'Kapalı' : 'Açık'}`,
   turnedOn: 'Prompt kontrolü açıldı.',
   turnedOff: 'Prompt kontrolü kapatıldı.',
   waitOff: 'Süre kapalı: öneri sen cevap verene kadar bekler.',
@@ -55,6 +58,8 @@ export type Messages = typeof TR
 const EN: Messages = {
   checking: 'Checking the prompt…',
   checkFailed: 'The prompt could not be checked and was sent as it is',
+  skippedMark: 'Not checked, because it ends in !!',
+  skippedAttachment: 'Not checked, because it has an attachment',
   score: (quality, impact) => `Quality ${quality} · Impact ${impact}`,
   estimate: '(estimate)',
   stillOpen: 'Still open',
@@ -85,9 +90,10 @@ const EN: Messages = {
   translated: original => `Claude got this in English. The original: ${original}`,
 
   commandDescription: 'Turns the check before a prompt is sent on or off',
-  commandHint: '[timer 30|translate on|language tr]',
+  commandHint: '[on|off|status|timer 30|translate on|language tr]',
   usage: (min, max) =>
-    `Usage: /prompt-kontrol (on/off) · /prompt-kontrol timer 30 (${min}-${max} seconds) · /prompt-kontrol timer off · /prompt-kontrol translate on (or off) · /prompt-kontrol language tr (en, auto)`,
+    `Usage: /prompt-kontrol on (off, status) · /prompt-kontrol timer 30 (${min}-${max} seconds) · /prompt-kontrol timer off · /prompt-kontrol translate on (or off) · /prompt-kontrol language tr (en, auto)`,
+  status: isOff => `Status: ${isOff ? 'Off' : 'On'}`,
   turnedOn: 'The prompt check is on.',
   turnedOff: 'The prompt check is off.',
   waitOff: 'The timer is off: the suggestion waits until you answer.',

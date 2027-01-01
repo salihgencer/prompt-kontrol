@@ -26,7 +26,9 @@ export async function handleStop(payload, env = process.env) {
 
   const turnState = readTurnState(payload.artifactDirectoryPath, payload.conversationId)
   const reviewId = turnState.lastReviewId
-  if (!Number.isInteger(reviewId) || reviewId <= 0) return {}
+  // With the history off there is no record, but the answer still counts below.
+  const hasRecord = Number.isInteger(reviewId) && reviewId > 0
+  if (!hasRecord && turnState.lastReviewStatus !== 'open') return {}
 
   // Clear immediately so subsequent Stop events never overwrite this review.
   writeTurnState(payload.artifactDirectoryPath, payload.conversationId, {
@@ -85,7 +87,13 @@ export async function handleStop(payload, env = process.env) {
     }
   }
 
-  if (outcome || userResponse || assistantReply) {
+  // Settled: the same words later are a new prompt. Only a question the person
+  // turned down lets them send those words again unasked.
+  if (['accepted', 'original', 'custom'].includes(outcome)) {
+    writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedHash: null })
+  }
+
+  if (hasRecord && (outcome || userResponse || assistantReply)) {
     await updateReviewOutcome(reviewId, { outcome, userResponse, assistantReply }, env)
   }
 

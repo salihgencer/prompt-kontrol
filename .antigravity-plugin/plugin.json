@@ -1,7 +1,7 @@
 {
   "name": "prompt-kontrol",
   "displayName": "Prompt Kontrol",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Checks your prompt against the conversation and the project before it is sent, scores it, and suggests a better version when a decision is still open. English and Turkish.",
   "author": {
     "name": "Salih"

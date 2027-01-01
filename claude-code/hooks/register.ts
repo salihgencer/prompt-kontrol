@@ -1,10 +1,10 @@
 import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
 
 import { collectContext } from './context'
-import { MESSAGES, language, messages, runLanguageCommand } from './messages'
+import { MESSAGES, commandWords, language, messages, runLanguageCommand } from './messages'
 import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
-import { guesses, isLong, mayGoUnattended, stripBypass } from './rules'
+import { guesses, isEditOf, isLong, mayGoUnattended, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 import { inEnglish, runTranslateCommand, translate } from './translate'
@@ -23,11 +23,40 @@ const BOX_TRIES = 20
 const BACK_TRIES = 10
 const BOX_WAIT_MS = 50
 
+async function isOff($: EngineInterface): Promise<boolean> {
+  return (await $.store.get('off')) === true
+}
+
+/** Answers `/prompt-kontrol` with `aç`, `kapat`, `durum` or nothing after it; null for any other word. */
+async function runSwitchCommand($: EngineInterface, args: string): Promise<string | null> {
+  const match = /^(?:|(aç|ac|on)|(kapat|off)|(durum|status))$/.exec(commandWords(args))
+  if (match === null) return null
+
+  const m = await messages($)
+  if (match[3] !== undefined) {
+    const settings = [runWaitCommand($, 'timer'), runTranslateCommand($, 'translate'), runLanguageCommand($, 'language')]
+    return [m.status(await isOff($)), ...(await Promise.all(settings))].join('\n')
+  }
+  const wanted = match[1] !== undefined ? false : match[2] !== undefined || !(await isOff($))
+  await $.store.set('off', wanted)
+
+  return wanted ? m.turnedOff : m.turnedOn
+}
+
+/** Says why a prompt went unchecked, which the person may not have meant. */
+async function tellSkipped($: EngineInterface, reason: 'skippedMark' | 'skippedAttachment'): Promise<void> {
+  try {
+    if (!(await isOff($))) $.ui.toast((await messages($))[reason])
+  } catch {
+    // The prompt goes out all the same.
+  }
+}
+
 /** Null when there is nothing to ask: switched off, clear, or failed. */
 async function check($: EngineInterface, m: Messages, text: string): Promise<Verdict | null> {
   let verdict: Verdict | null
   try {
-    if ((await $.store.get('off')) === true) return null
+    if (await isOff($)) return null
     $.ui.status(m.checking)
     verdict = await withLimit($, TIME_LIMIT_MS, async signal =>
       review($, await collectContext($), text, signal),
@@ -119,7 +148,7 @@ function withNote(e: PromptSubmitInput, text: string, suggestion: string): Promp
 export const register: Register = on => {
   registerTimed(on)
 
-  /** The suggestion now in the box: the next prompt is its edit, not checked again. */
+  /** The suggestion now in the box: the next prompt is not checked again when it is an edit of it. */
   let editing: string | null = null
   /** What went back to the box on Esc: sent again unchanged, it goes through. */
   let returned: string | null = null
@@ -136,20 +165,21 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'prompt-kontrol' }, async ($, e) => {
-    if (e.args.trim() !== '') {
-      const text =
-        (await runLanguageCommand($, e.args)) ??
-        (await runTranslateCommand($, e.args)) ??
-        (await runWaitCommand($, e.args))
-      return { text }
-    }
+    const text =
+      (await runSwitchCommand($, e.args)) ??
+      (await runLanguageCommand($, e.args)) ??
+      (await runTranslateCommand($, e.args)) ??
+      (await runWaitCommand($, e.args))
 
-    const isOff = (await $.store.get('off')) === true
-    await $.store.set('off', !isOff)
+    return { text }
+  })
 
-    const m = await messages($)
+  // `/clear` too: what was settled there is not settled in the next conversation.
+  on('session.end', ($, e, next) => {
+    editing = null
+    returned = null
 
-    return { text: isOff ? m.turnedOn : m.turnedOff }
+    return next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -160,21 +190,27 @@ export const register: Register = on => {
     editing = null
     returned = null
 
+    const own = edited === null ? e : withNote(e, e.text, edited)
+    if (e.turnId !== undefined) return next(own)
     // The reviewer does not see images, so "fix this" would always look vague.
-    const isChecked = e.turnId === undefined && (e.attachments ?? []).length === 0
-    if (!isChecked) return next(edited === null ? e : withNote(e, e.text, edited))
+    if ((e.attachments ?? []).length > 0) {
+      await tellSkipped($, 'skippedAttachment')
+      return next(own)
+    }
 
     const { text, bypass } = stripBypass(e.text)
-    if (bypass) return next({ ...e, text })
-    if (edited !== null) return next(await inEnglish($, withNote(e, e.text, edited)))
-    if (wasReturned) return next(await inEnglish($, e))
+    if (bypass) {
+      await tellSkipped($, 'skippedMark')
+      return next({ ...own, text })
+    }
+    if (wasReturned || (edited !== null && isEditOf(edited, text))) return next(await inEnglish($, own))
 
     // Beside the check, since most prompts are clear and then go at once.
     const mine = translate($, e.text)
     const spoken = await language($)
     const m = MESSAGES[spoken]
     const verdict = await check($, m, text)
-    if (verdict === null) return next(await inEnglish($, e, mine))
+    if (verdict === null) return next(await inEnglish($, own, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
     const seconds = suggestion !== '' && mayGoUnattended(text, verdict) ? await waitSeconds($) : 0
@@ -206,7 +242,7 @@ export const register: Register = on => {
         ? timed.label
         : null
 
-    if (answer === m.sendMine) return next(await inEnglish($, e, mine))
+    if (answer === m.sendMine) return next(await inEnglish($, own, mine))
     if (answer === m.sendSuggestion) return next(await inEnglish($, withNote(e, suggestion, suggestion)))
     if (answer === m.editSuggestion) {
       $.clock.after(0, async () => {
@@ -224,6 +260,6 @@ export const register: Register = on => {
       return { drop: m.droppedForMine }
     }
 
-    return next(await inEnglish($, { ...e, text: `${text}\n\n${answer}` }))
+    return next(await inEnglish($, { ...own, text: `${text}\n\n${answer}` }))
   })
 }
