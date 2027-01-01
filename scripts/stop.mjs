@@ -6,19 +6,17 @@ import { fileURLToPath } from 'node:url'
 
 import { answerToQuestion, parseTranscript, typedText } from './lib/context.mjs'
 import { updateReviewOutcome } from './lib/db.mjs'
+import { hasScore, isLabel, plainWord } from './lib/messages.mjs'
 import { hashText, readTurnState, writeTurnState } from './lib/state.mjs'
 
 function inferOutcomeFromUserReply(replyText) {
-  const normalized = replyText.trim().toLocaleLowerCase('tr-TR')
+  const normalized = plainWord(replyText)
   if (!normalized) return null
   // Whole labels: "öneriyi uygulama, …" is an answer of the person's own.
-  if (normalized === 'öneriyi uygula') return 'accepted'
-  if (normalized === 'benimkini olduğu gibi uygula' || normalized === 'benimkini gönder') {
-    return 'original'
-  }
-  if (normalized.includes('vazgeç') || normalized.includes('düzenleyip yeniden')) {
-    return 'skipped'
-  }
+  if (isLabel(normalized, 'applySuggestion')) return 'accepted'
+  if (isLabel(normalized, 'applyMine') || normalized === 'benimkini gönder') return 'original'
+  if (isLabel(normalized, 'rewriteMine')) return 'skipped'
+  if (normalized.includes('vazgeç') || normalized.includes('düzenleyip yeniden')) return 'skipped'
   return 'custom'
 }
 
@@ -76,7 +74,7 @@ export async function handleStop(payload, env = process.env) {
       }
     }
 
-    const answer = answerToQuestion(raw, question => /Kalite \d+ · Etki \d+/.test(question))
+    const answer = answerToQuestion(raw, hasScore)
     if (answer === '') {
       outcome = 'skipped'
     } else if (answer ?? followUpUser) {

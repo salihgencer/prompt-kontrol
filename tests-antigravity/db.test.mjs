@@ -18,7 +18,7 @@ import {
 
 function makeEnv() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-db-'))
-  return { dir, env: { PROMPT_KONTROL_STATE_DIR: dir } }
+  return { dir, env: { PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: dir } }
 }
 
 describe('db.mjs (SQLite history & learnings)', () => {

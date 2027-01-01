@@ -15,7 +15,7 @@ const TOGGLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sc
 async function inSandbox(run) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-privacy-'))
   try {
-    return await run(dir, { PATH: '', PROMPT_KONTROL_STATE_DIR: path.join(dir, 'state') })
+    return await run(dir, { PATH: '', PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: path.join(dir, 'state') })
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
