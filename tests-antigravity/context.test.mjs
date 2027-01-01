@@ -191,6 +191,47 @@ describe('readProjectRules', () => {
     assert.equal(out.includes('localhost'), false)
   })
 
+  test('kişisel dosya, bağlantı verilse veya başka adla gösterilse de okunmaz', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-local-'))
+    try {
+      fs.mkdirSync(path.join(dir, 'docs'))
+      fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ortak kural\n@CLAUDE.local.md\n@docs/Agents.LOCAL.md\n@docs/takma.md\n@docs/local.md')
+      fs.writeFileSync(path.join(dir, 'CLAUDE.local.md'), 'KİŞİSEL 1')
+      fs.writeFileSync(path.join(dir, 'docs/Agents.LOCAL.md'), 'KİŞİSEL 2')
+      fs.symlinkSync('../CLAUDE.local.md', path.join(dir, 'docs/takma.md'))
+      fs.writeFileSync(path.join(dir, 'docs/local.md'), 'adı benzeyen ortak dosya')
+      const out = await readProjectRules(dir)
+      assert.equal(out.includes('KİŞİSEL'), false)
+      assert.ok(out.includes('ortak kural') && out.includes('adı benzeyen ortak dosya'))
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('proje dışına giden bağlantı okunmaz, proje içindeki ve bağlantılı kökteki okunur', async () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-links-'))
+    try {
+      const project = path.join(base, 'proje')
+      // Adı projeninkiyle başlayan komşu klasör de dışarıdadır.
+      fs.mkdirSync(path.join(base, 'proje-gizli'))
+      fs.mkdirSync(path.join(project, '..kural'), { recursive: true })
+      fs.writeFileSync(path.join(base, 'proje-gizli/not.md'), 'PROJE DIŞI')
+      fs.writeFileSync(path.join(project, '..kural/a.md'), 'iç kural')
+      fs.symlinkSync('../proje-gizli/not.md', path.join(project, 'CLAUDE.md'))
+      fs.symlinkSync('../proje-gizli', path.join(project, 'docs'))
+      fs.writeFileSync(path.join(project, 'AGENTS.md'), 'ana kural\n@docs/not.md')
+      fs.symlinkSync('..kural/a.md', path.join(project, 'GEMINI.md'))
+      fs.symlinkSync(project, path.join(base, 'kisayol'))
+      for (const root of [project, path.join(base, 'kisayol')]) {
+        const out = await readProjectRules(root)
+        assert.equal(out.includes('PROJE DIŞI'), false, root)
+        assert.ok(out.includes('ana kural') && out.includes('GEMINI.md:\niç kural'), root)
+      }
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true })
+    }
+  })
+
   test('sınır aşılınca kısa dosya tam kalır, kesilen dosya işaretlenir', async () => {
     const out = await rulesOf({ 'AGENTS.md': 'A' + 'x'.repeat(40_000) + 'SON', 'CLAUDE.md': 'kısa kural' })
     assert.ok(out.includes('AGENTS.md (uzun, ortası çıkarıldı):\nA'))

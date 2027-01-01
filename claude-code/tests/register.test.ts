@@ -20,6 +20,8 @@ type Setup = {
   refusals?: number
   /** Files under the project root, by relative path. */
   files?: Record<string, string>
+  /** Where a file under the root really is; the root itself is a link to /gercek/proje. */
+  links?: Record<string, string>
   branch?: string
 }
 
@@ -57,8 +59,17 @@ function engine(on: On, setup: Setup = {}) {
       { role: 'assistant' as const, text: 'Bitti.', toolUses: [] },
     ] }
   })
+  const files = setup.files ?? { 'CLAUDE.md': 'KURAL: Swift 6' }
+  const realPath = (name: string) => setup.links?.[name] ?? `/gercek/proje/${name}`
+  on('fs.stat', (_, e) => {
+    const place = (kind: 'dir' | 'file', path: string) => ({ value: { kind, size: 1, mtimeMs: 0, isLink: true, realPath: path } })
+    if (e.path === '/proje') return place('dir', '/gercek/proje')
+    const name = e.path.replace('/proje/', '')
+    if (files[name] === undefined) throw new Error('fs.stat failed: ENOENT')
+    return place('file', realPath(name))
+  })
   on('fs.read', (_, e) => {
-    const text = (setup.files ?? { 'CLAUDE.md': 'KURAL: Swift 6' })[e.path.replace('/proje/', '')]
+    const text = files[Object.keys(files).find(name => e.path === `/proje/${name}` || e.path === realPath(name)) ?? '']
     if (text !== undefined) return { value: text }
     throw new Error('ENOENT')
   })
@@ -148,6 +159,33 @@ describe('kontrol', () => {
     expect(sent.includes('KISA KURAL')).toBe(true)
     expect(sent.split('ORTADAKİ UYARI').length).toBe(2)
     expect(sent.includes('PROJE DIŞI')).toBe(false)
+  })
+
+  test('kişisel dosya ve proje dışına giden bağlantı okunmaz', async ($, on) => {
+    const seen = engine(on, {
+      verdict: clear,
+      files: {
+        'CLAUDE.md': 'ORTAK KURAL\n@CLAUDE.local.md\n@docs/Agents.LOCAL.md\n@docs/takma.md\n@docs/dis.md\n@docs/komsu.md\n@docs/ic.md',
+        'CLAUDE.local.md': 'KİŞİSEL',
+        'docs/Agents.LOCAL.md': 'KİŞİSEL',
+        'docs/takma.md': 'KİŞİSEL',
+        'docs/dis.md': 'PROJE DIŞI',
+        'docs/komsu.md': 'PROJE DIŞI',
+        'docs/ic.md': 'İÇ KURAL',
+      },
+      links: {
+        'docs/takma.md': '/gercek/proje/CLAUDE.local.md',
+        'docs/dis.md': '/baska/not.md',
+        'docs/komsu.md': '/gercek/proje-gizli/not.md',
+        'docs/ic.md': '/gercek/proje/kurallar/ic.md',
+      },
+    })
+    await $.prompt.submit(typed(VAGUE))
+    const sent = seen.checked[0]!
+    expect(sent.includes('KİŞİSEL')).toBe(false)
+    expect(sent.includes('PROJE DIŞI')).toBe(false)
+    expect(sent.includes('ORTAK KURAL')).toBe(true)
+    expect(sent.includes('docs/ic.md:\nİÇ KURAL')).toBe(true)
   })
 
   test('kural dosyası, git çıktısı veya yapıştırılan metin denetçinin etiketlerini kapatamaz', async ($, on) => {

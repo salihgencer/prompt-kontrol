@@ -68,7 +68,7 @@ Kontrol edilmeyenler: `/` komutları, görsel gibi bir eki olan promptlar (kısa
 
 ### Kural dosyaları
 
-Denetçi projenin kökünde bulduğu şu dosyaları birlikte okur: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (Antigravity'de ayrıca `GEMINI.md`). Tek başına satırdaki `@docs/kural.md` gibi proje içi bağlantılar bir seviye açılır. `CLAUDE.local.md` kişisel olabileceği için okunmaz.
+Denetçi projenin kökünde bulduğu şu dosyaları birlikte okur: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (Antigravity'de ayrıca `GEMINI.md`). Tek başına satırdaki `@docs/kural.md` gibi proje içi bağlantılar bir seviye açılır. `CLAUDE.local.md` gibi adı `.local.md` ile bitenler kişisel olabileceği için okunmaz; sembolik bağlantıyla proje klasörünün dışına çıkan dosyalar da okunmaz.
 
 Toplam sınır 16.000 karakterdir; aşılırsa önce kısa dosyalar tam alınır, uzunların ortası çıkarılır. Kaçmaması gereken kuralları (ör. "test ortamı yok, siparişler gerçek tahsilat üretir") kısa bir `.prompt-kontrol.md` dosyasına yaz.
 

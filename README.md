@@ -68,7 +68,7 @@ Not checked: `/` commands, prompts with an attachment such as an image (a short 
 
 ### Rules files
 
-The reviewer reads these files together when they are in the project root: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (in Antigravity also `GEMINI.md`). Links to files inside the project that stand alone on a line, such as `@docs/rules.md`, are followed one level deep. `CLAUDE.local.md` is not read, since it may be personal.
+The reviewer reads these files together when they are in the project root: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (in Antigravity also `GEMINI.md`). Links to files inside the project that stand alone on a line, such as `@docs/rules.md`, are followed one level deep. Files ending in `.local.md`, such as `CLAUDE.local.md`, are not read, since they may be personal; nor is a file that a symbolic link places outside the project folder.
 
 The total limit is 16,000 characters; above it, short files are taken whole first and the middle of long ones is cut out. Put rules that must not be missed (such as "there is no test environment, orders charge real money") in a short `.prompt-kontrol.md`.
 

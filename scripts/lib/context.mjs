@@ -253,6 +253,19 @@ function packRules(files) {
     .join('\n\n')
 }
 
+/** Such as `CLAUDE.local.md`: one person's own notes, not the project's rules. */
+const PERSONAL = /\.local\.md$/i
+
+/** Where the file really is. Throws when it is missing, personal or, through a link, outside the project. */
+async function placeOf(root, name) {
+  const [base, file] = await Promise.all([fs.realpath(root), fs.realpath(path.join(root, name))])
+  const inside = path.relative(base, file)
+  const isOutside = inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)
+  if (isOutside || PERSONAL.test(name) || PERSONAL.test(file)) throw new Error(`not a project rule: ${name}`)
+
+  return file
+}
+
 export async function readProjectRules(root) {
   if (!root) return ''
   const found = []
@@ -260,9 +273,9 @@ export async function readProjectRules(root) {
     if (found.some(file => file.name === name)) return
     let text = ''
     try {
-      text = (await fs.readFile(path.join(root, name), 'utf8')).trim()
+      text = (await fs.readFile(await placeOf(root, name), 'utf8')).trim()
     } catch {
-      return // Absent: try the next name.
+      return // Absent or not to be read: try the next name.
     }
     // CLAUDE.md is often a link to AGENTS.md.
     if (text === '' || found.some(file => file.text === text)) return
