@@ -46,10 +46,12 @@ Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak iç
 - `/prompt-kontrol`: kontrolü bütün oturumlar için açar veya kapatır.
 - `/prompt-kontrol süre 30`: 30 saniye cevap vermezsen öneri kendiliğinden gönderilir (5-600 saniye). `süre kapat` kapatır, `süre` şu anki ayarı gösterir. Başta kapalıdır.
 - `/prompt-kontrol çeviri aç`: mesajların Claude'a İngilizce gider (`çeviri kapat` kapatır). Başta kapalıdır.
+- `/prompt-kontrol dil en`: pencere ve cevapların dili (`tr`, `en`, `oto`). Seçmezsen Claude Code'un dil ayarına, o yoksa sistem diline bakılır; Türkçe değilse İngilizce olur.
+- Komutların İngilizcesi de çalışır: `timer 30`, `translate on`, `language tr`.
 
 Süre açıkken soru, geri sayan bir panelde gelir. Bir tuşa basarsan, "Sayacı durdur"a tıklarsan veya satıra yazarsan sayaç durur ve senin cevabını bekler. Silme, veritabanına yazma, canlı ortam, push, ödeme, mail içerebilen veya para tutarı eksik işlerde süre işlemez. Riski denetçi ve bir sözcük listesi belirler; ikisi de yanılabilir, bu yüzden canlı sistemlerde çalışırken süreyi kapalı tut. Liste Türkçe ve İngilizce bilir; başka dilde yazılan mesajda süre hiç işlemez. Süre dolunca giden öneriyi onaylamadığın Claude'a bildirilir, özgün metnin sohbette görünür. Süre yalnız Claude Code'dadır, Antigravity'de yoktur.
 
-Çeviri açıkken giden İngilizce metin sohbette görünür, altında aslı yazar. Claude aslını da okur: ikisi ayrışırsa aslına uyar ve senin dilinde cevap verir. Kod, dosya yolu, sayı ve tırnak içi çevrilmez; biri kaybolursa veya çeviri 10 saniyede yetişmezse mesaj yazıldığı gibi gider. Kontrol edilmeyen mesajlar, 2000 karakterden uzun metinler ve `!!` ile bitenler de çevrilmez. Her çeviri kotandan biraz harcar. 20 gerçek Türkçe mesajla yaptığımız küçük denemede çeviri Claude'un anlamasını iyileştirmedi; daha iyi sonuç için değil, İngilizce çalışmak istiyorsan aç.
+Çeviri açıkken giden İngilizce metin sohbette görünür, aslı hemen üstünde yazar. Claude aslını da okur: ikisi ayrışırsa aslına uyar ve senin dilinde cevap verir. Kod, dosya yolu, sayı ve tırnak içi çevrilmez; biri kaybolursa veya çeviri 10 saniyede yetişmezse mesaj yazıldığı gibi gider. Kontrol edilmeyen mesajlar, 2000 karakterden uzun metinler ve `!!` ile bitenler de çevrilmez. Her çeviri kotandan biraz harcar. 20 gerçek Türkçe mesajla yaptığımız küçük denemede çeviri Claude'un anlamasını iyileştirmedi; daha iyi sonuç için değil, İngilizce çalışmak istiyorsan aç.
 
 Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırken yazılanlar. 10 saniyede yanıt gelmezse prompt olduğu gibi gider.
 

@@ -1,16 +1,13 @@
 import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
 
 import { collectContext } from './context'
+import { MESSAGES, language, messages, runLanguageCommand } from './messages'
+import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
 import { guesses, isLong, isTimeable, mayHarm, stripBypass } from './rules'
 import type { Verdict } from './rules'
-import { ADD_DETAIL, askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
+import { askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 import { inEnglish, runTranslateCommand, translate } from './translate'
-
-const SEND_SUGGESTION = 'Öneriyi gönder'
-const EDIT_SUGGESTION = 'Öneriyi satıra al'
-const SEND_MINE = 'Benimkini gönder'
-const EDIT_MINE = 'Düzenleyeyim'
 
 /** Read by Claude beside the prompt, so a guess is not taken for the person's word. */
 const GUESS_NOTE =
@@ -27,11 +24,11 @@ const BACK_TRIES = 10
 const BOX_WAIT_MS = 50
 
 /** Null when there is nothing to ask: switched off, clear, or failed. */
-async function check($: EngineInterface, text: string): Promise<Verdict | null> {
+async function check($: EngineInterface, m: Messages, text: string): Promise<Verdict | null> {
   let verdict: Verdict | null
   try {
     if ((await $.store.get('off')) === true) return null
-    $.ui.status('Prompt kontrol ediliyor…')
+    $.ui.status(m.checking)
     verdict = await withLimit($, TIME_LIMIT_MS, async signal =>
       review($, await collectContext($), text, signal),
     )
@@ -41,34 +38,38 @@ async function check($: EngineInterface, text: string): Promise<Verdict | null> 
   $.ui.status(undefined)
 
   if (verdict === null) {
-    $.ui.toast('Prompt kontrol edilemedi, olduğu gibi gitti')
+    $.ui.toast(m.checkFailed)
     return null
   }
   if (verdict.open.length === 0) {
-    $.ui.toast(`Kalite ${verdict.quality} · Etki ${verdict.impact}`)
+    $.ui.toast(m.score(verdict.quality, verdict.impact))
     return null
   }
 
   return verdict
 }
 
-function optionsFor(suggestion: string): string[] {
-  if (suggestion === '') return [SEND_MINE, EDIT_MINE]
+function optionsFor(m: Messages, suggestion: string): string[] {
+  if (suggestion === '') return [m.sendMine, m.editMine]
 
   return guesses(suggestion).length > 0
-    ? [EDIT_SUGGESTION, SEND_SUGGESTION, SEND_MINE]
-    : [SEND_SUGGESTION, EDIT_SUGGESTION, SEND_MINE]
+    ? [m.editSuggestion, m.sendSuggestion, m.sendMine]
+    : [m.sendSuggestion, m.editSuggestion, m.sendMine]
 }
 
 /** The label picked, free text, or null when the person dismissed the dialog. */
-async function ask($: EngineInterface, verdict: Verdict, suggestion: string): Promise<string | null> {
-  const hasGuess = guesses(suggestion).length > 0
-  const options = optionsFor(suggestion)
+async function ask(
+  $: EngineInterface,
+  m: Messages,
+  verdict: Verdict,
+  suggestion: string,
+): Promise<string | null> {
+  const options = optionsFor(m, suggestion)
   const question = [
-    `Kalite ${verdict.quality} · Etki ${verdict.impact} (tahmin)`,
-    `Açık kalan:\n${verdict.open.map(one => `- ${one}`).join('\n')}`,
-    ...(suggestion === '' ? [] : [`Öneri${hasGuess ? ' ([ ] içindekiler tahmin)' : ''}:\n${suggestion}`]),
-    'Ne yapalım?',
+    `${m.score(verdict.quality, verdict.impact)} ${m.estimate}`,
+    `${m.stillOpen}:\n${verdict.open.map(one => `- ${one}`).join('\n')}`,
+    ...(suggestion === '' ? [] : [`${m.suggestion(guesses(suggestion).length > 0)}:\n${suggestion}`]),
+    m.whatNow,
   ].join('\n\n')
 
   try {
@@ -76,7 +77,7 @@ async function ask($: EngineInterface, verdict: Verdict, suggestion: string): Pr
   } catch (error) {
     // Only a session without the dialog sends unasked; any other rejection is
     // taken as Esc, since sending what the person held back cannot be undone.
-    return /no tool named/.test(String(error)) ? SEND_MINE : null
+    return /no tool named/.test(String(error)) ? m.sendMine : null
   }
 }
 
@@ -124,10 +125,11 @@ export const register: Register = on => {
   let returned: string | null = null
 
   on('session.start', async ($, e, next) => {
+    const m = await messages($)
     await $.command.register({
       name: 'prompt-kontrol',
-      description: 'Göndermeden önceki prompt kontrolünü açar veya kapatır',
-      argumentHint: '[süre 30|çeviri aç]',
+      description: m.commandDescription,
+      argumentHint: m.commandHint,
     })
 
     return next(e)
@@ -135,13 +137,19 @@ export const register: Register = on => {
 
   on('command.run', { command: 'prompt-kontrol' }, async ($, e) => {
     if (e.args.trim() !== '') {
-      return { text: (await runTranslateCommand($, e.args)) ?? (await runWaitCommand($, e.args)) }
+      const text =
+        (await runLanguageCommand($, e.args)) ??
+        (await runTranslateCommand($, e.args)) ??
+        (await runWaitCommand($, e.args))
+      return { text }
     }
 
     const isOff = (await $.store.get('off')) === true
     await $.store.set('off', !isOff)
 
-    return { text: isOff ? 'Prompt kontrolü açıldı.' : 'Prompt kontrolü kapatıldı.' }
+    const m = await messages($)
+
+    return { text: isOff ? m.turnedOn : m.turnedOff }
   })
 
   on('prompt.submit', async ($, e, next) => {
@@ -163,7 +171,9 @@ export const register: Register = on => {
 
     // Beside the check, since most prompts are clear and then go at once.
     const mine = translate($, e.text)
-    const verdict = await check($, text)
+    const spoken = await language($)
+    const m = MESSAGES[spoken]
+    const verdict = await check($, m, text)
     if (verdict === null) return next(await inEnglish($, e, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
@@ -175,42 +185,43 @@ export const register: Register = on => {
         : await askTimed(
             $,
             {
-              score: `Kalite ${verdict.quality} · Etki ${verdict.impact} (tahmin)`,
+              language: spoken,
+              score: `${m.score(verdict.quality, verdict.impact)} ${m.estimate}`,
               open: verdict.open,
               suggestion,
               hasGuess: guesses(suggestion).length > 0,
-              options: [...optionsFor(suggestion), ADD_DETAIL],
+              options: [...optionsFor(m, suggestion), m.addDetail],
             },
             seconds,
           )
     if (timed?.kind === 'time-up') {
-      $.ui.log(`${seconds} saniye cevap gelmediği için öneri gönderildi. Senin yazdığın: ${e.text}`)
+      $.ui.log(m.timeUp(seconds, e.text))
       return next(await inEnglish($, { ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE] }))
     }
 
-    const isAsked = timed !== null && !(timed.kind === 'picked' && timed.label === ADD_DETAIL)
+    const isAsked = timed !== null && !(timed.kind === 'picked' && timed.label === m.addDetail)
     const answer = !isAsked
-      ? await ask($, verdict, suggestion)
+      ? await ask($, m, verdict, suggestion)
       : timed.kind === 'picked'
         ? timed.label
         : null
 
-    if (answer === SEND_MINE) return next(await inEnglish($, e, mine))
-    if (answer === SEND_SUGGESTION) return next(await inEnglish($, withNote(e, suggestion, suggestion)))
-    if (answer === EDIT_SUGGESTION) {
+    if (answer === m.sendMine) return next(await inEnglish($, e, mine))
+    if (answer === m.sendSuggestion) return next(await inEnglish($, withNote(e, suggestion, suggestion)))
+    if (answer === m.editSuggestion) {
       $.clock.after(0, async () => {
         if (await putInBox($, e.text, suggestion)) editing = suggestion
-        else $.ui.log(`Öneri satıra konamadı, buradan kopyalayabilirsin:\n${suggestion}`)
+        else $.ui.log(m.suggestionNotPlaced(suggestion))
       })
-      return { drop: 'Gönderilmedi, öneri satıra geliyor.' }
+      return { drop: m.droppedForSuggestion }
     }
-    if (answer === null || answer === EDIT_MINE) {
+    if (answer === null || answer === m.editMine) {
       returned = e.text
       $.clock.after(0, async () => {
         if (await putInBox($, e.text, e.text)) return
-        $.ui.log(`Metnin satıra konamadı, buradan kopyalayabilirsin:\n${e.text}`)
+        $.ui.log(m.mineNotPlaced(e.text))
       })
-      return { drop: 'Gönderilmedi, metnin satıra dönüyor.' }
+      return { drop: m.droppedForMine }
     }
 
     return next(await inEnglish($, { ...e, text: `${text}\n\n${answer}` }))

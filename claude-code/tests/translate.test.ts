@@ -19,7 +19,7 @@ type Setup = {
 
 function engine(on: On, setup: Setup = {}) {
   const clock = mock.clock(on)
-  mock.store(on)
+  mock.store(on, { language: 'tr' })
   const seen = {
     clock,
     sent: [] as string[],
@@ -128,7 +128,7 @@ describe('çeviri', () => {
     expect(seen.notes[0]?.length).toBe(1)
     expect(seen.notes[0]?.[0]?.endsWith(MINE)).toBe(true)
     expect(seen.notes[0]?.[0]?.includes('reply in its language')).toBe(true)
-    expect(seen.logs).toEqual([`Claude'a İngilizcesi gitti. Aslı:\n${MINE}`])
+    expect(seen.logs).toEqual([`Claude'a İngilizcesi gitti. Aslı: ${MINE}`])
   })
 
   test('seçilen önerinin İngilizcesi gider, tahmin notu kaybolmaz', async ($, on) => {
