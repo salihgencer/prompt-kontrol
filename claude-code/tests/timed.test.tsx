@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 const VAGUE = 'login ekranındaki hatayı hemen düzelt'
 const GUESSED = 'Login ekranındaki hatayı düzelt: [şifre doğruyken giriş olmuyor].'
-const safe = { open: ['Hangi hata?'], quality: 30, impact: 40, risky: false, suggestion: GUESSED }
+const safe = { language: 'tr', open: ['Hangi hata?'], quality: 30, impact: 40, risky: false, suggestion: GUESSED }
 
 type Setup = { verdict?: unknown; isUnplaced?: boolean; answer?: string }
 
@@ -154,6 +154,8 @@ describe('süreli soru', () => {
     ['riskli iş', { ...safe, risky: true }],
     ['risk bilgisi gelmeyen iş', { ...safe, risky: undefined }],
     ['önerisi olmayan iş', { ...safe, suggestion: '' }],
+    ['Türkçe ve İngilizce dışındaki mesaj', { ...safe, language: 'de' }],
+    ['dili bilinmeyen mesaj', { ...safe, language: undefined }],
   ] as const) {
     test(`${name} süreye bağlanmaz`, async ($, on) => {
       const { seen, clock } = engine(on, { verdict })
@@ -166,7 +168,7 @@ describe('süreli soru', () => {
     })
   }
 
-  for (const text of ['sunucuyu yeniden başlat', 'Ödeme sayfasındaki hatayı düzelt', 'eski kayıtları SİL', 'deploy it', 'ana dala birleştir', 'konteynerleri durdur', 'fiyatları güncelle']) {
+  for (const text of ['sunucuyu yeniden başlat', 'Ödeme sayfasındaki hatayı düzelt', 'eski kayıtları SİL', 'deploy it', 'ana dala birleştir', 'konteynerleri durdur', 'fiyatları güncelle', 'wipe the users table', 'email all customers', 'cancel the subscription']) {
     test(`denetçi risksiz dese de süreye bağlanmaz: ${text}`, async ($, on) => {
       const { seen, clock } = engine(on)
       await $.command.run(command('süre 5'))
