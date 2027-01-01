@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+import { asMaterial } from './quote.mjs'
+
 const MAX_CONVERSATION = 24_000
 const MAX_MESSAGE = 3_000
 const MAX_RULES = 16_000
@@ -304,7 +306,7 @@ export async function collectContext({ transcriptPath, cwd, workspacePaths, curr
     : '(yeni oturum, henüz konuşma yok)'
 
   return [
-    `<conversation>\n${conversation || emptyNote}\n</conversation>`,
-    `<project>\n${project || '(bilgi yok)'}\n</project>`,
+    `<conversation>\n${asMaterial(conversation) || emptyNote}\n</conversation>`,
+    `<project>\n${asMaterial(project) || '(bilgi yok)'}\n</project>`,
   ].join('\n')
 }

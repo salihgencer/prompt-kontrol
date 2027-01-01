@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
+import { asMaterial } from './quote'
+
 export type Row = { role: 'user' | 'assistant'; text: string }
 
 const MAX_CONVERSATION = 24_000
@@ -164,7 +166,7 @@ export async function collectContext($: EngineInterface): Promise<string> {
   const project = [rules, git].filter(Boolean).join('\n\n')
 
   return [
-    `<conversation>\n${conversation || '(yeni oturum, henüz konuşma yok)'}\n</conversation>`,
-    `<project>\n${project || '(bilgi yok)'}\n</project>`,
+    `<conversation>\n${asMaterial(conversation) || '(yeni oturum, henüz konuşma yok)'}\n</conversation>`,
+    `<project>\n${asMaterial(project) || '(bilgi yok)'}\n</project>`,
   ].join('\n')
 }

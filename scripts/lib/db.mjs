@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { shorten } from './context.mjs'
 import { maskSecrets } from './mask.mjs'
+import { withoutMark } from './quote.mjs'
 import { isHistoryOff, messages, resolveStateDir } from './state.mjs'
 
 const MAX_STORED_PROMPT = 2_000
@@ -121,7 +122,7 @@ function purgeDeleted(db) {
 }
 
 export function sanitizeHintText(text) {
-  return String(text ?? '')
+  return withoutMark(String(text ?? ''))
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()

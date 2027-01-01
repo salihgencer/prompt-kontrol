@@ -1,3 +1,5 @@
+import { fromReviewer } from './quote'
+
 export type Verdict = {
   /** ISO 639-1 code of the prompt's language, '' when the reviewer gave none. */
   language: string
@@ -153,10 +155,11 @@ export function parseVerdict(text: string): Verdict | null {
     language: typeof raw.language === 'string' ? raw.language.trim() : '',
     open: raw.open
       .filter((one): one is string => typeof one === 'string' && one.trim() !== '')
-      .slice(0, MAX_OPEN),
+      .slice(0, MAX_OPEN)
+      .map(fromReviewer),
     quality,
     impact,
     risky: raw.risky !== false,
-    suggestion: typeof raw.suggestion === 'string' ? raw.suggestion.trim() : '',
+    suggestion: typeof raw.suggestion === 'string' ? fromReviewer(raw.suggestion.trim()) : '',
   }
 }
