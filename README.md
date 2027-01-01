@@ -132,10 +132,10 @@ Every check (`!!` included) is stored only on your computer, in `~/.gemini/confi
 
 Before anything is stored, recognized passwords and keys (`password: …`, `API_KEY=…`, `ghp_…`, private keys) become `[hidden]`. A password written as plain prose is not recognized. This masking is for the history only: it does not change what the reviewer gets, and does not touch old records.
 
-- `/prompt-kontrol history off` (`history on`): stops storing new records; the check goes on.
+- `/prompt-kontrol history off` (`history on`): stops storing new records; the check goes on. An error is still noted in `last-error.log`, then without any text.
 - `/prompt-kontrol report [days]`: number of checks, average quality and impact with the trend, what was most often left open, a summary by project, and the latest records (in your own time zone).
-- `/prompt-kontrol learn` (`learn list` / `learn clear`): stores questions that keep coming back and prompts you often send with `!!` in the `learnings` table; in later turns the reviewer gets them as a short `<history_hints>` block and adapts to your project and habits.
-- `/prompt-kontrol clear <days|all>`: deletes the history older than that many days, or all of it; deleted text is removed from the database file too.
+- `/prompt-kontrol learn` (`learn list` / `learn clear`): stores questions that keep coming back and prompts you often send with `!!` in the `learnings` table; in later turns the reviewer gets them as a short `<history_hints>` block and adapts to your project and habits. Each project learns from its own records only, and its text is not sent while you work in another project.
+- `/prompt-kontrol clear <days|all>`: deletes the history older than that many days, or all of it, with what was learned from it; deleted text is removed from the database file too.
 
 ### Optional environment variables
 

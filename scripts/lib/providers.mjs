@@ -308,8 +308,8 @@ export async function reviewWithProviders({
     if (verdict !== null) {
       return { status: 'ok', provider: name, verdict }
     }
-    const sample = stdout.replace(/\s+/g, ' ').trim().slice(0, 120)
-    errors.push(`${name}: invalid-json${sample ? ` (${sample})` : ''}`)
+    // Not the reply itself: it may quote the prompt, and errors are kept on disk.
+    errors.push(`${name}: invalid-json`)
   }
 
   return { status: 'failed', tried, errors }

@@ -10,6 +10,7 @@ import { clearReviews, getReport, recordReview } from '../scripts/lib/db.mjs'
 import { maskSecrets } from '../scripts/lib/mask.mjs'
 import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
 
+const REPORT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/report.mjs')
 const TOGGLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/toggle.mjs')
 
 async function inSandbox(run) {
@@ -89,6 +90,33 @@ describe('yerel kayıt', () => {
       assert.ok(everythingIn(dir).includes('SILINECEK_METIN'))
       assert.equal(await clearReviews({}, env), 20)
       assert.equal(everythingIn(dir).includes('SILINECEK_METIN'), false)
+    }))
+
+  test('hata kaydı denetçinin cevabını hiç, kayıt kapalıyken hata ayrıntısını da tutmaz; temizle hepsi onu siler', () =>
+    inSandbox(async (dir, env) => {
+      const bin = path.join(dir, 'bin')
+      fs.mkdirSync(bin)
+      const fake = (name, body) => fs.writeFileSync(path.join(bin, name), `#!${process.execPath}\n${body}\n`, { mode: 0o755 })
+      fake('claude', "process.stdin.resume(); process.stdin.on('end', () => process.stdout.write('CEVAP_METNI json degil'))")
+      fake('codex', "process.stdin.resume(); process.stdin.on('end', () => { process.stderr.write('STDERR_METNI: giris yok'); process.exit(3) })")
+      const withCli = { ...env, PATH: bin, HOME: dir, PROMPT_KONTROL_NO_SYSTEM_PATHS: '1' }
+      const log = path.join(env.PROMPT_KONTROL_STATE_DIR, 'last-error.log')
+      const errorOf = async conversationId => {
+        await handlePreInvocation(
+          { invocationNum: 0, conversationId, artifactDirectoryPath: path.join(dir, 'artifacts'), cwd: dir, lastUserInput: 'hatayı düzelt' },
+          withCli,
+        )
+        return fs.readFileSync(log, 'utf8')
+      }
+      const on = await errorOf('c1')
+      assert.match(on, /claude: invalid-json ; codex: exit 3: STDERR_METNI: giris yok/)
+      assert.equal(on.includes('CEVAP_METNI'), false)
+
+      execFileSync(process.execPath, ['--no-warnings', TOGGLE, 'kayit', 'kapat'], { env })
+      assert.match(await errorOf('c2'), /claude: invalid-json ; codex: exit 3\n$/)
+
+      execFileSync(process.execPath, ['--no-warnings', REPORT, 'temizle', 'hepsi'], { env })
+      assert.equal(fs.existsSync(log), false)
     }))
 
   test('kayit kapat kaydı durdurur, kontrolü ve modu değiştirmez', () =>

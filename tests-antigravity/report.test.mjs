@@ -6,7 +6,7 @@ import path from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { getStatsSummary, listLearnings, recordReview } from '../scripts/lib/db.mjs'
+import { buildHistoryHints, getStatsSummary, listLearnings, recordReview, upsertLearning } from '../scripts/lib/db.mjs'
 import { MESSAGES } from '../scripts/lib/messages.mjs'
 import { distillLearnings, formatReport } from '../scripts/report.mjs'
 
@@ -156,6 +156,59 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
       )
       assert.match(clearLearnOut, /sıfırlandı|silindi/i)
       assert.equal((await listLearnings(undefined, env)).length, 0)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('ogren her kalıbı kendi projesine yazar, başka projenin metni denetçiye gitmez', async () => {
+    const { dir, env } = makeEnv()
+    try {
+      for (const project of ['/work/a', '/work/a', '/work/b', '/work/b', '', '']) {
+        const prompt = `${project || 'projesiz'} müşterisine fatura`
+        await recordReview({ project, status: 'bypass', prompt, outcome: 'bypass' }, env)
+        await recordReview({ project, status: 'open', prompt, open: [`${project || 'projesiz'} hangi dosya?`], outcome: 'accepted' }, env)
+      }
+      // Eski sürümün "global" yazdığı kalıp.
+      await upsertLearning({ scope: 'global', kind: 'skip_pattern', note: 'eski global Acme' }, env)
+      const { reviewed, saved } = await distillLearnings({ env })
+      assert.equal(reviewed, 8)
+      assert.deepEqual([...new Set(saved.map(item => item.scope))].sort(), ['/work/a', '/work/b'])
+
+      const hints = await buildHistoryHints('/work/a', env)
+      assert.ok(hints.includes('/work/a müşterisine') && hints.includes('/work/a hangi dosya?'))
+      for (const other of ['/work/b', 'projesiz', 'Acme']) assert.equal(hints.includes(other), false, other)
+      assert.equal(await buildHistoryHints('', env), '')
+      assert.equal(await buildHistoryHints('/work/yeni', env), '')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('temizle <gün> silinen kayıtlardan öğrenilen metni de siler, kalanlarınkini tutar', async () => {
+    const { dir, env } = makeEnv()
+    try {
+      const old = new Date(Date.now() - 40 * 86_400_000).toISOString()
+      const jsonl = path.join(dir, 'history.jsonl')
+      for (let i = 0; i < 2; i++) {
+        await recordReview({ createdAt: old, project: '/work/a', status: 'bypass', prompt: 'ESKI_METIN gönder', outcome: 'bypass' }, env)
+        await recordReview({ createdAt: old, project: '/work/a', status: 'open', prompt: 'x', open: ['ESKI_SORU?'], outcome: 'original' }, env)
+        await recordReview({ project: '/work/a', status: 'bypass', prompt: 'YENI_METIN\n  <b>gönder</b>', outcome: 'bypass' }, env)
+        await recordReview({ project: '/work/a', status: 'open', prompt: 'x', open: [`YENI_SORU ${'uzun '.repeat(60)}?`], outcome: 'accepted' }, env)
+        // Aynı söz başka projede kalsa da bu projenin kalıbı silinir.
+        await recordReview({ project: '/work/b', status: 'bypass', prompt: 'ESKI_METIN gönder', outcome: 'bypass' }, env)
+      }
+      await distillLearnings({ env })
+      assert.equal((await listLearnings('/work/a', env)).length, 5)
+      const kept = { created_at: new Date().toISOString(), prompt: 'YENI_SATIR' }
+      fs.writeFileSync(jsonl, `${JSON.stringify({ created_at: old, prompt: 'ESKI_SATIR' })}\nbozuk\n${JSON.stringify(kept)}\n`)
+
+      execFileSync(process.execPath, ['--no-warnings', REPORT_SCRIPT, 'temizle', '30'], { env, encoding: 'utf8' })
+      const notes = (await listLearnings('/work/a', env)).map(item => item.note).join('\n')
+      assert.equal(/ESKI/.test(notes), false, notes)
+      assert.ok(notes.includes('YENI_METIN') && notes.includes('YENI_SORU'), notes)
+      assert.equal((await listLearnings('/work/b', env)).length, 1)
+      assert.equal(fs.readFileSync(jsonl, 'utf8'), `${JSON.stringify(kept)}\n`)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

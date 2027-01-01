@@ -13,6 +13,7 @@ import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import {
   hashText,
   isControlOff,
+  isHistoryOff,
   messages,
   readTurnState,
   resolveMode,
@@ -81,7 +82,9 @@ function writeLastError(errors, env) {
   try {
     const dir = resolveStateDir(env)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const line = `${new Date().toISOString()} | ${maskSecrets(errors.join(' ; '), messages(env).hidden)}\n`
+    // A CLI's own words may quote the prompt: without a history only the kind of error stays.
+    const kept = isHistoryOff(env) ? errors.map(error => error.split(': ', 2).join(': ')) : errors
+    const line = `${new Date().toISOString()} | ${maskSecrets(kept.join(' ; '), messages(env).hidden)}\n`
     fs.writeFileSync(path.join(dir, 'last-error.log'), line, { encoding: 'utf8', mode: 0o600 })
   } catch {
     // Fail open.
