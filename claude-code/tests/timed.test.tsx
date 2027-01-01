@@ -5,7 +5,13 @@ const VAGUE = 'login ekranındaki hatayı hemen düzelt'
 const GUESSED = 'Login ekranındaki hatayı düzelt: [şifre doğruyken giriş olmuyor].'
 const safe = { language: 'tr', open: ['Hangi hata?'], quality: 30, impact: 40, risky: false, suggestion: GUESSED }
 
-type Setup = { verdict?: unknown; isUnplaced?: boolean; answer?: string }
+type Setup = {
+  verdict?: unknown
+  isUnplaced?: boolean
+  /** Another mod turns the pane down, so that opening it throws. */
+  isRefused?: boolean
+  answer?: string
+}
 
 function engine(on: On, setup: Setup = {}) {
   const clock = mock.clock(on)
@@ -18,6 +24,8 @@ function engine(on: On, setup: Setup = {}) {
     dialogs: 0,
     logs: [] as string[],
     box: '',
+    /** Runs while the box is being read, before the answer comes. */
+    onRead: undefined as (() => Promise<void>) | undefined,
     isOpen: false,
     /** Ends the wait on the pane, as the engine does on any close. */
     end: undefined as ((closed: { kind: string; value?: unknown }) => void) | undefined,
@@ -53,6 +61,7 @@ function engine(on: On, setup: Setup = {}) {
     return { result: { questions: e.questions, answers: { [e.questions[0]!.question]: setup.answer } } } as never
   })
   on('ui.open', async (_, e) => {
+    if (setup.isRefused) return { deny: 'reddedildi' } as never
     if (setup.isUnplaced) return { value: { isPlaced: false, reason: 'no-surface' } }
     seen.isOpen = true
     if (e.wait !== true) return { value: { isPlaced: true } }
@@ -63,7 +72,10 @@ function engine(on: On, setup: Setup = {}) {
     close('plugin', e.value)
     return { value: undefined } as never
   })
-  on('prompt.read', () => ({ value: { text: seen.box, cursor: 0 } }))
+  on('prompt.read', async () => {
+    await seen.onRead?.()
+    return { value: { text: seen.box, cursor: 0 } }
+  })
   on('prompt.fill', (_, e) => {
     seen.box = e.text
     return { isFilled: true, text: seen.box, cursor: 0 }
@@ -147,6 +159,8 @@ describe('süreli soru', () => {
     // Claude bunun onaylanmadığını, kişi de ne gittiğini bilir.
     expect(seen.notes[0]?.[0]?.includes('did not answer')).toBe(true)
     expect(seen.notes[0]?.[0]?.includes('left it in')).toBe(false)
+    // Öneri bir ayrıntıyı atlamış olabilir: Claude kişinin kendi sözünü de görür.
+    expect(seen.notes[0]?.[0]?.includes(VAGUE)).toBe(true)
     expect(seen.logs[0]?.includes(VAGUE)).toBe(true)
   })
 
@@ -223,6 +237,58 @@ describe('süreli soru', () => {
     await clock.advance(60_000)
     expect(seen.dialogs).toBe(1)
     expect(seen.sent).toEqual([VAGUE])
+  })
+
+  test('panel reddedilirse istek sorulmadan gitmez, bugünkü pencere sorar', async ($, on) => {
+    const { seen, clock } = engine(on, { isRefused: true })
+    await $.command.run(command('süre 5'))
+    await $.prompt.submit(typed(VAGUE))
+    await clock.advance(60_000)
+    expect(seen.dialogs).toBe(1)
+    expect(seen.sent).toEqual([])
+  })
+
+  test('üstüne başka bir pencere açılırsa sayaç durur, pencere kapansa da yeniden işlemez', async ($, on) => {
+    const { seen, clock, close } = engine(on)
+    await $.command.run(command('süre 10'))
+    const pending = $.prompt.submit(typed(VAGUE))
+    await settle(clock)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await clock.advance(2_000)
+    await ui.unmount()
+    const covered = await $.ui.mount({
+      ...PANE,
+      props: { ...PANE.props, isFocused: false, isPromptCovered: true },
+      surface: 'terminal',
+    })
+    await covered.unmount()
+    const back = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await clock.advance(60_000)
+    expect(seen.sent).toEqual([])
+    expect(seen.isOpen).toBe(true)
+    await back.unmount()
+    close('person')
+    await pending
+  })
+
+  test('pencere son saniyede, satır okunurken açılırsa da öneri gitmez', async ($, on) => {
+    const { seen, clock, close } = engine(on)
+    await $.command.run(command('süre 5'))
+    const pending = $.prompt.submit(typed(VAGUE))
+    await settle(clock)
+    await clock.advance(4_000)
+    seen.onRead = async () => {
+      seen.onRead = undefined
+      const props = { ...PANE.props, isFocused: false, isPromptCovered: true as const }
+      await (await $.ui.mount({ ...PANE, props, surface: 'terminal' })).unmount()
+    }
+    // Tek adım: sonraki adım araya girip sayacı kendisi durdurmasın.
+    await clock.advance(1_000)
+    await settle(clock)
+    expect(seen.sent).toEqual([])
+    expect(seen.isOpen).toBe(true)
+    close('person')
+    await pending
   })
 
   for (const [name, key, sent] of [

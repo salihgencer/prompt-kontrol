@@ -19,6 +19,8 @@ type Live = {
   pick: (label: string) => void
   /** The pane drawn last is too small to show the whole suggestion. */
   isCut: boolean
+  /** Another dialog has had the keys: no key could stop the count then. */
+  wasCovered: boolean
 }
 
 /** The question in the pane; one at a time. */
@@ -109,6 +111,7 @@ export async function askTimed(
   }
   const mine: Live = {
     isCut: false,
+    wasCovered: false,
     stop,
     pick: label => {
       stop()
@@ -129,8 +132,10 @@ export async function askTimed(
     if (box !== '') stop()
     // Counted in ticks, so the time the computer sleeps does not pass.
     if (isCounting) timer = $.clock.every(SECOND_MS, async () => {
+      // Read first: a dialog may cover the pane meanwhile, and must still stop the count.
+      const { text } = await $.prompt.read()
       // Whoever types in the box is here and has not agreed yet.
-      if (mine.isCut || (await $.prompt.read()).text !== box) stop()
+      if (mine.isCut || mine.wasCovered || text !== box) stop()
       if (!isCounting) return
       left -= 1
       if (left > 0) await update($, question, now => (now === null || !isCounting ? now : { ...now, left }))
@@ -170,7 +175,10 @@ export function registerTimed(on: On): void {
     if (now === null) return <Box />
     const m = MESSAGES[now.language]
     const isCut = rowsToSuggestion(now, e.props.bodyColumns) > e.props.scroll.bodyRows
-    if (live !== null) live.isCut = isCut
+    if (live !== null) {
+      live.isCut = isCut
+      live.wasCovered ||= e.props.isPromptCovered === true
+    }
 
     // The suggestion comes before the rest: a low pane shows its first rows only,
     // and nothing may be sent that the person could not have read.
