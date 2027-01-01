@@ -110,6 +110,14 @@ export function languageOf(name: unknown): Language | null {
   return /^(?:tr(?![a-z])|t[uü]rk)/i.test(name.trim()) ? 'tr' : 'en'
 }
 
+/** The Mac's own language, for an app opened from its icon: no LANG reaches it. Fails elsewhere. */
+async function appleLanguage($: EngineInterface): Promise<string | undefined> {
+  const { exitCode, stdout } = await $.process.run(['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'], {
+    timeoutMs: 1_000,
+  })
+  return exitCode === 0 ? /[a-z]{2,}[\w-]*/i.exec(stdout)?.[0] : undefined
+}
+
 async function detected($: EngineInterface): Promise<Language> {
   const ask = async (read: () => unknown) => {
     try {
@@ -124,6 +132,7 @@ async function detected($: EngineInterface): Promise<Language> {
     (await ask(() => $.env.get('LC_ALL'))) ??
     (await ask(() => $.env.get('LC_MESSAGES'))) ??
     (await ask(() => $.env.get('LANG'))) ??
+    (await ask(() => appleLanguage($))) ??
     (await ask(() => Intl.DateTimeFormat().resolvedOptions().locale)) ??
     'en'
   )

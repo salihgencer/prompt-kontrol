@@ -13,6 +13,8 @@ type Setup = {
   /** Claude Code's `language` setting. */
   setting?: unknown
   env?: Record<string, string>
+  /** What macOS answers about its languages; absent on other systems. */
+  apple?: string
   answer?: string
 }
 
@@ -40,9 +42,12 @@ function engine(on: On, setup: Setup = {}) {
   on('fs.read', () => {
     throw new Error('ENOENT')
   })
-  on('process.run', () => ({
-    value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-  }))
+  on('process.run', (_, e) => {
+    const isApple = e.argv[0] === '/usr/bin/defaults'
+    if (isApple && setup.apple === undefined) throw new Error('ENOENT')
+    const stdout = isApple ? setup.apple! : ''
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('model.complete', () => {
     const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
     return { value: { isAnswered: true, text: JSON.stringify(open), usage } } as never
@@ -119,6 +124,9 @@ describe('dil seçimi', () => {
     ['başka bir dil ayarında İngilizce olur', { setting: 'german', env: { LANG: 'tr_TR.UTF-8' } }, false],
     ['ayar yoksa sistem dili', { env: { LANG: 'tr_TR.UTF-8' } }, true],
     ['LC_ALL, LANG değerinden önce gelir', { env: { LC_ALL: 'en_US.UTF-8', LANG: 'tr_TR.UTF-8' } }, false],
+    ['LANG yoksa macOS dili', { apple: '(\n    "tr-TR",\n    "en-US"\n)\n' }, true],
+    ['LANG yoksa macOS dili (İngilizce)', { apple: '(\n    en,\n    "tr-TR"\n)\n' }, false],
+    ['LANG, macOS dilinden önce gelir', { env: { LANG: 'en_US.UTF-8' }, apple: '(\n    "tr-TR"\n)\n' }, false],
     ['C yerel ayarı atlanır', { env: { LC_ALL: 'C', LANG: 'tr_TR.UTF-8' } }, true],
   ] as const) {
     test(name, async ($, on) => {
