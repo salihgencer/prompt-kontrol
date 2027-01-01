@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -72,7 +73,7 @@ describe('detectProviders & findExecutable', () => {
 
 describe('reviewWithProviders', () => {
   test('claude varsa öncelikli olarak --model sonnet ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
-    const capture = path.join(os.tmpdir(), `pk-cap-${Date.now()}.json`)
+    const capture = path.join(os.tmpdir(), `pk-cap-${randomUUID()}.json`)
     const dir = makeFakeBinDir({
       claude: `
         const fs = require('node:fs')
@@ -120,7 +121,7 @@ describe('reviewWithProviders', () => {
   })
 
   test('claude yoksa agy (--model gemini-4-neon-high) -> codex sırasıyla yedeklenir', async () => {
-    const capture = path.join(os.tmpdir(), `pk-agy-${Date.now()}.json`)
+    const capture = path.join(os.tmpdir(), `pk-agy-${randomUUID()}.json`)
     const dirAgy = makeFakeBinDir({
       agy: agySays(OPEN, `require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2), prompt }))`),
     })
@@ -242,7 +243,7 @@ describe('reviewWithProviders', () => {
   })
 
   test('kabuk meta karakterleri kabuk çalıştırmadan olduğu gibi iletilir', async () => {
-    const marker = path.join(os.tmpdir(), `pk-pwn-${Date.now()}`)
+    const marker = path.join(os.tmpdir(), `pk-pwn-${randomUUID()}`)
     const payload = `$(touch ${marker}) \`touch ${marker}\` "quotes" 'single'`
     const dir = makeFakeBinDir({
       agy: agySays(CLEAR, `if (!prompt.includes(${JSON.stringify(payload)})) process.exit(5)`),
@@ -322,7 +323,7 @@ describe('reviewWithProviders', () => {
   })
 
   test('SIGTERM yakalayan takılı CLI SIGKILL ile gerçekten sonlandırılır', async () => {
-    const pidFile = path.join(os.tmpdir(), `pk-sigkill-${Date.now()}.pid`)
+    const pidFile = path.join(os.tmpdir(), `pk-sigkill-${randomUUID()}.pid`)
     const dir = makeFakeBinDir({
       agy: `
         const fs = require('node:fs')
