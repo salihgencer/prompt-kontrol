@@ -387,6 +387,14 @@ describe('handlePreInvocation', () => {
       assert.ok(!asked.includes('Auto-apply mode is active'))
 
       assert.match(toggle(['oto']), /Mod: Otomatik/)
+
+      // Tanınmayan sözcük kontrolü kapatmaz, yalnız kullanımı gösterir.
+      for (const args of [['help'], ['yardım'], ['timer', '30'], ['süre', '30'], ['rapor']]) {
+        assert.match(toggle(args), /^Kullanım: \/prompt-kontrol[\s\S]*durum/, args.join(' '))
+        assert.match(toggle(['status']), /Durum: Açık/, args.join(' '))
+      }
+      assert.match(toggle([]), /kapatıldı/)
+      assert.match(toggle(['toggle']), /açıldı/)
     } finally {
       fs.rmSync(sandbox.base, { recursive: true, force: true })
       fs.rmSync(binDir, { recursive: true, force: true })

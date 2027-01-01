@@ -47,7 +47,7 @@ Claude Code does not update third-party sources by itself. To turn that on: `/pl
 - **Send the suggestion** / **Send mine:** goes out right away.
 - **Esc:** nothing is sent, your text stays in the prompt box.
 - End with `!!`: that prompt goes out unchecked.
-- `/prompt-kontrol`: turns the check on or off for all sessions.
+- `/prompt-kontrol on`, `off`: turns the check on or off for all sessions; with nothing after it, `/prompt-kontrol` switches to the other. `status` shows all settings.
 - `/prompt-kontrol timer 30`: if you do not answer for 30 seconds, the suggestion is sent by itself (5-600 seconds). `timer off` turns it off, `timer` shows the current setting. Off by default.
 - `/prompt-kontrol translate on`: Claude gets your prompts in English (`translate off` turns it off). Off by default.
 - `/prompt-kontrol language tr`: the language of the dialogs and answers (`tr`, `en`, `auto`). Without a choice, Claude Code's own language setting counts, then the system's; anything but Turkish gives English.
@@ -123,7 +123,7 @@ About the time: when another CLI is installed too, `claude` uses at most 13 seco
 - **Auto-apply (optional):** `/prompt-kontrol auto on` turns it on, `/prompt-kontrol auto off` turns it off, and your choice is kept. While it is on, suggestions are applied without asking and show as a short card in the chat. Open decisions that may delete, write to a database, touch a live system, push, pay or send mail are still asked. As with the timer in Claude Code, the reviewer and a word list judge the risk, both can be wrong, and a prompt that is in neither English nor Turkish is always asked. When no CLI is installed you are always asked too, since the plugin cannot check the subagent's answer. When an assumption in `[square brackets]` contradicts the code, the agent goes by what is in the repository and tells you briefly.
 - **Long texts (over 2000 characters, or pasted content):** no suggestion is offered, so that no detail is lost; with auto-apply on, your original prompt is used and the open points go to the agent as guidance, unless the text names something risky: then you are asked.
 - **Where your data goes:** your prompt, the first request and the latest messages of the conversation, the project rules, `git status` and hints from your history go to the provider of the CLI that is tried, in the order above (Anthropic, Google, OpenAI). To stay with one provider, set `PROMPT_KONTROL_PROVIDER`.
-- **Shortcuts:** a prompt ending in `!!` goes unchecked; `/prompt-kontrol` (`status`, `on`, `off`, `auto`, `history`, `language`) manages all sessions.
+- **Shortcuts:** a prompt ending in `!!` goes unchecked; `/prompt-kontrol` (`status`, `on`, `off`, `auto`, `history`, `language`) manages all sessions. A word it does not know shows the usage and changes nothing.
 - **Language:** `/prompt-kontrol language tr` (`en`, `auto`) picks the language of the question, the score and the report; without a choice, the system's language counts. The Turkish words work too: `durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`, `rapor`, `ogren`, `temizle`.
 
 ### Local SQLite history

@@ -1,7 +1,7 @@
 import type { EngineInterface, PromptSubmitInput, Register } from 'claude-code'
 
 import { collectContext } from './context'
-import { MESSAGES, language, messages, runLanguageCommand } from './messages'
+import { MESSAGES, commandWords, language, messages, runLanguageCommand } from './messages'
 import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
 import { guesses, isLong, mayGoUnattended, stripBypass } from './rules'
@@ -23,11 +23,31 @@ const BOX_TRIES = 20
 const BACK_TRIES = 10
 const BOX_WAIT_MS = 50
 
+async function isOff($: EngineInterface): Promise<boolean> {
+  return (await $.store.get('off')) === true
+}
+
+/** Answers `/prompt-kontrol` with `aç`, `kapat`, `durum` or nothing after it; null for any other word. */
+async function runSwitchCommand($: EngineInterface, args: string): Promise<string | null> {
+  const match = /^(?:|(aç|ac|on)|(kapat|off)|(durum|status))$/.exec(commandWords(args))
+  if (match === null) return null
+
+  const m = await messages($)
+  if (match[3] !== undefined) {
+    const settings = [runWaitCommand($, 'timer'), runTranslateCommand($, 'translate'), runLanguageCommand($, 'language')]
+    return [m.status(await isOff($)), ...(await Promise.all(settings))].join('\n')
+  }
+  const wanted = match[1] !== undefined ? false : match[2] !== undefined || !(await isOff($))
+  await $.store.set('off', wanted)
+
+  return wanted ? m.turnedOff : m.turnedOn
+}
+
 /** Null when there is nothing to ask: switched off, clear, or failed. */
 async function check($: EngineInterface, m: Messages, text: string): Promise<Verdict | null> {
   let verdict: Verdict | null
   try {
-    if ((await $.store.get('off')) === true) return null
+    if (await isOff($)) return null
     $.ui.status(m.checking)
     verdict = await withLimit($, TIME_LIMIT_MS, async signal =>
       review($, await collectContext($), text, signal),
@@ -136,20 +156,13 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'prompt-kontrol' }, async ($, e) => {
-    if (e.args.trim() !== '') {
-      const text =
-        (await runLanguageCommand($, e.args)) ??
-        (await runTranslateCommand($, e.args)) ??
-        (await runWaitCommand($, e.args))
-      return { text }
-    }
+    const text =
+      (await runSwitchCommand($, e.args)) ??
+      (await runLanguageCommand($, e.args)) ??
+      (await runTranslateCommand($, e.args)) ??
+      (await runWaitCommand($, e.args))
 
-    const isOff = (await $.store.get('off')) === true
-    await $.store.set('off', !isOff)
-
-    const m = await messages($)
-
-    return { text: isOff ? m.turnedOn : m.turnedOff }
+    return { text }
   })
 
   on('prompt.submit', async ($, e, next) => {

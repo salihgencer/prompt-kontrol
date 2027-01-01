@@ -98,7 +98,7 @@ describe('İngilizce', () => {
 
   test('komutların cevabında Türkçe kalmaz', () =>
     inSandbox(async ({ env }) => {
-      for (const args of [['status'], ['auto', 'maybe'], ['auto', 'on'], ['history', 'off'], ['history', 'on'], ['off'], ['on'], ['toggle']]) {
+      for (const args of [['status'], ['auto', 'maybe'], ['auto', 'on'], ['history', 'off'], ['history', 'on'], ['off'], ['on'], ['toggle'], ['help']]) {
         assert.doesNotMatch(script(env, 'toggle.mjs', ...args), TURKISH, args.join(' '))
       }
       await recordReview({ project: '', status: 'open', prompt: 'password: hunter22 fix it', quality: 40, impact: 50, open: ['Which one?'], outcome: 'accepted' }, env)

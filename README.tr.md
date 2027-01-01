@@ -47,7 +47,7 @@ Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak iç
 - **Öneriyi gönder** / **Benimkini gönder:** beklemeden gider.
 - **Esc:** hiçbir şey gitmez, metnin satırda kalır.
 - Sona `!!` koy: o prompt kontrolsüz gider.
-- `/prompt-kontrol`: kontrolü bütün oturumlar için açar veya kapatır.
+- `/prompt-kontrol aç`, `kapat`: kontrolü bütün oturumlar için açar veya kapatır; yalnız `/prompt-kontrol` yazarsan tersine çevirir. `durum` bütün ayarları gösterir.
 - `/prompt-kontrol süre 30`: 30 saniye cevap vermezsen öneri kendiliğinden gönderilir (5-600 saniye). `süre kapat` kapatır, `süre` şu anki ayarı gösterir. Başta kapalıdır.
 - `/prompt-kontrol çeviri aç`: mesajların Claude'a İngilizce gider (`çeviri kapat` kapatır). Başta kapalıdır.
 - `/prompt-kontrol dil en`: pencere ve cevapların dili (`tr`, `en`, `oto`). Seçmezsen Claude Code'un dil ayarına, o yoksa sistem diline bakılır; Türkçe değilse İngilizce olur.
@@ -123,7 +123,7 @@ Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesi
 - **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. Silme, veritabanına yazma, canlı ortam, push, ödeme veya mail içerebilecek açık kararlar bu modda da sorulur. Claude Code'daki süre gibi, riski denetçi ve bir sözcük listesi değerlendirir; ikisi de yanılabilir. Türkçe ve İngilizce dışındaki mesajlar hep sorulur. Hiçbir CLI kurulu değilse de hep sorulur, çünkü eklenti alt-ajanın cevabını denetleyemez. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
 - **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir. Metinde riskli bir iş geçiyorsa önce sorulur.
 - **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir. Tanınmayan bir sözcük yalnız kullanımı gösterir, hiçbir ayarı değiştirmez.
 - **Dil:** `/prompt-kontrol dil en` (`tr`, `oto`) soru, puan ve raporun dilini seçer; seçmezsen sistem diline bakılır. Komutların İngilizcesi de çalışır: `status`, `on`, `off`, `auto`, `history`, `language`, `report`, `learn`, `clear`.
 
 ### Yerel SQLite geçmişi ve gelişim takibi

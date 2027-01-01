@@ -30,6 +30,8 @@ const TR = {
     'Kurulu yerel CLI bulunamadı; salt-okunur `prompt-kontrol-reviewer` (flash) alt-ajan yedeği kullanılacak. Otomatik modda da önce sana sorulur.',
   stats: (total, learnings, backend) => `Geçmiş: ${total} kayıt · ${learnings} öğrenilmiş kural (${backend})`,
   lastError: text => `Son hata: ${text}`,
+  usage:
+    'Kullanım: /prompt-kontrol aç (kapat, durum) · oto [aç|kapat] · kayit [aç|kapat] · dil [tr|en|oto] · rapor [gün] · ogren [liste|temizle] · temizle <gün|hepsi>',
   turnedOn: 'Prompt kontrolü açıldı.',
   turnedOff: 'Prompt kontrolü kapatıldı.',
   modeForced: mode => `Mod değişmedi: PROMPT_KONTROL_MODE=${mode} ortam değişkeni önceliklidir.`,
@@ -105,6 +107,8 @@ const EN = {
   noProvider: 'No local CLI found; the read-only `prompt-kontrol-reviewer` (flash) subagent will be used instead. You are asked first even in auto mode.',
   stats: (total, learnings, backend) => `Stored: ${many(total, 'check')} · ${many(learnings, 'learned rule')} (${backend})`,
   lastError: text => `Last error: ${text}`,
+  usage:
+    'Usage: /prompt-kontrol on (off, status) · auto [on|off] · history [on|off] · language [tr|en|auto] · report [days] · learn [list|clear] · clear <days|all>',
   turnedOn: 'The prompt check is on.',
   turnedOff: 'The prompt check is off.',
   modeForced: mode => `Mode not changed: the PROMPT_KONTROL_MODE=${mode} environment variable comes first.`,

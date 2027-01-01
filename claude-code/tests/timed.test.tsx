@@ -119,7 +119,9 @@ describe('süre komutu', () => {
     expect(await run('süre')).toBe('Süre kapalı: öneri sen cevap verene kadar bekler.')
     expect(await run('süre 30')).toBe('30 saniye cevap vermezsen öneri gönderilecek. Riskli işlerde yine beklenir.')
     expect(await run('SÜRE')).toBe('30 saniye cevap vermezsen öneri gönderilecek. Riskli işlerde yine beklenir.')
-    expect(await run('sure 45 sn')).toBe('45 saniye cevap vermezsen öneri gönderilecek. Riskli işlerde yine beklenir.')
+    for (const args of ['sure 45 sn', 'süre 45sn', 'timer 45s', 'süre 45saniye']) {
+      expect(await run(args)).toBe('45 saniye cevap vermezsen öneri gönderilecek. Riskli işlerde yine beklenir.')
+    }
     expect(await run('süre kapat')).toBe('Süre kapalı: öneri sen cevap verene kadar bekler.')
   })
 

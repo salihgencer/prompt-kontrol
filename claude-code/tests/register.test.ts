@@ -108,6 +108,9 @@ function engine(on: On, setup: Setup = {}) {
   return seen
 }
 
+const command = (args: string) =>
+  ({ command: 'prompt-kontrol', args, origin: { kind: 'composer' }, presentation: 'text' }) as never
+
 const typed = (text: string) => ({ text, wait: false, origin: { kind: 'composer' as const } })
 
 describe('kontrol', () => {
@@ -407,17 +410,26 @@ describe('arıza', () => {
 
 test('/prompt-kontrol kapatır ve açar', async ($, on) => {
   const seen = engine(on, { verdict: clear })
-  const command = {
-    command: 'prompt-kontrol',
-    args: '',
-    origin: { kind: 'composer' },
-    presentation: 'text',
-  } as never
-  expect((await $.command.run(command)).text).toBe('Prompt kontrolü kapatıldı.')
+  expect((await $.command.run(command(''))).text).toBe('Prompt kontrolü kapatıldı.')
   await $.prompt.submit(typed(VAGUE))
   expect(seen.checked).toEqual([])
 
-  expect((await $.command.run(command)).text).toBe('Prompt kontrolü açıldı.')
+  expect((await $.command.run(command(''))).text).toBe('Prompt kontrolü açıldı.')
   await $.prompt.submit(typed(VAGUE))
   expect(seen.checked.length).toBe(1)
+})
+
+test('aç, kapat ve durum yazıldığı gibi çalışır, bilinmeyen sözcük bir şeyi değiştirmez', async ($, on) => {
+  engine(on)
+  const run = async (args: string) => (await $.command.run(command(args))).text ?? ''
+  for (const args of ['kapat', 'KAPAT', 'off']) expect(await run(args)).toBe('Prompt kontrolü kapatıldı.')
+  expect((await run('durum')).startsWith('Durum: Kapalı\n')).toBe(true)
+  for (const args of ['help', 'yardım', 'kapa', 'rapor']) {
+    const usage = await run(args)
+    for (const part of ['Kullanım', 'aç', 'kapat', 'durum']) expect(usage.includes(part)).toBe(true)
+  }
+  expect((await run('status')).startsWith('Durum: Kapalı\n')).toBe(true)
+  for (const args of ['aç', 'AÇ', 'on']) expect(await run(args)).toBe('Prompt kontrolü açıldı.')
+  const status = await run('durum')
+  for (const part of ['Durum: Açık', 'Süre kapalı', 'Çeviri kapalı', 'Dil: Türkçe']) expect(status.includes(part)).toBe(true)
 })

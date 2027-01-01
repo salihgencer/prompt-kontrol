@@ -95,9 +95,12 @@ if (action === 'status' || action === 'durum') {
 } else if (action === 'off' || action === 'kapat') {
   setControlOff(true, process.env)
   console.log(m.turnedOff)
-} else {
+} else if (action === 'toggle') {
   const nextOff = !isControlOff(process.env)
   setControlOff(nextOff, process.env)
   console.log(nextOff ? m.turnedOff : m.turnedOn)
   if (!nextOff) console.log(providerLine)
+} else {
+  // Changes nothing: a typo or `help` must not switch the check off.
+  console.log(m.usage)
 }
