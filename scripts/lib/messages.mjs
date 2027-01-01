@@ -27,7 +27,7 @@ const TR = {
   history: isOff => `Kayıt: ${isOff ? 'Kapalı' : 'Açık (tanınan parola ve anahtarlar gizlenir)'}`,
   providers: (found, order) => `Bulunan CLI sırası: ${found} (öncelik: ${order})`,
   noProvider:
-    'Kurulu yerel CLI bulunamadı; salt-okunur `prompt-kontrol-reviewer` (flash) alt-ajan yedeği kullanılacak.',
+    'Kurulu yerel CLI bulunamadı; salt-okunur `prompt-kontrol-reviewer` (flash) alt-ajan yedeği kullanılacak. Otomatik modda da önce sana sorulur.',
   stats: (total, learnings, backend) => `Geçmiş: ${total} kayıt · ${learnings} öğrenilmiş kural (${backend})`,
   lastError: text => `Son hata: ${text}`,
   turnedOn: 'Prompt kontrolü açıldı.',
@@ -102,7 +102,7 @@ const EN = {
   mode: label => `Mode: ${label}`,
   history: isOff => `History: ${isOff ? 'Off' : 'On (recognized passwords and keys are hidden)'}`,
   providers: (found, order) => `CLIs found, in order: ${found} (priority: ${order})`,
-  noProvider: 'No local CLI found; the read-only `prompt-kontrol-reviewer` (flash) subagent will be used instead.',
+  noProvider: 'No local CLI found; the read-only `prompt-kontrol-reviewer` (flash) subagent will be used instead. You are asked first even in auto mode.',
   stats: (total, learnings, backend) => `Stored: ${many(total, 'check')} · ${many(learnings, 'learned rule')} (${backend})`,
   lastError: text => `Last error: ${text}`,
   turnedOn: 'The prompt check is on.',

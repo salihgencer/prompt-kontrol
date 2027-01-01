@@ -7,6 +7,7 @@ import { answeredMessage, collectContext, hasAttachment } from './lib/context.mj
 import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { maskSecrets } from './lib/mask.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
+import { mayGoUnattended } from './lib/risk.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
 import {
   hashText,
@@ -119,31 +120,19 @@ function buildAskInstruction(m, verdict, suggestion, originalPrompt) {
   return parts.join('\n\n')
 }
 
-function buildSubagentFallbackInstruction(m, context, originalPrompt, isLongPrompt, mode) {
+/**
+ * Asks in auto mode too: the agent reads this verdict, so nothing here can
+ * check what the subagent calls safe.
+ */
+function buildSubagentFallbackInstruction(m, context, originalPrompt, isLongPrompt) {
   const score = m.score('<quality>', '<impact>')
-  if (mode === 'ask') {
-    return [
-      '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
-      'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
-      'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
-      `- If \`open\` is empty (\`[]\`), start your response with a single short line \`${score}\` and immediately carry out the user request.`,
-      `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`${score} ${m.estimate}\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
-      `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
-      context,
-      `<prompt>\n${originalPrompt}\n</prompt>`,
-    ].join('\n\n')
-  }
-
   return [
-    '[prompt-kontrol] Auto-apply mode is active and no local reviewer CLI (claude, agy, codex) was found on PATH.',
-    'Before taking any other action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
-    'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
+    '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
+    'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
+    'Wait for its JSON verdict `{"language":"xx","open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
     `- If \`open\` is empty (\`[]\`), start your response with a single short line \`${score}\` and immediately carry out the user request.`,
-    '- If `open` is non-empty and `risky` is not `false`, do NOT act on a guess: call `ask_question` with the open points and options to apply the suggestion (if any) or the original prompt, and wait for the answer.',
-    isLongPrompt
-      ? `- If \`open\` is non-empty and \`risky\` is \`false\`, Do NOT call \`ask_question\` for prompt-kontrol. Start your response with \`${score} · ${m.tooLong}\`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.`
-      : `- If \`open\` is non-empty and \`risky\` is \`false\`, Do NOT call \`ask_question\` for prompt-kontrol. Start your response with \`**Prompt Kontrol** · ${score} · ${m.applied}\` followed by a blockquote of \`suggestion\`, then immediately execute that improved \`suggestion\` directly instead of the raw user input.`,
-    `Assumption note when executing any [square bracket] inference: ${GUESS_NOTE}`,
+    `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`${score} ${m.estimate}\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
+    `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
     context,
     `<prompt>\n${originalPrompt}\n</prompt>`,
   ].join('\n\n')
@@ -256,7 +245,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'no_cli',
       lastReviewHash: hashText(text),
     })
-    return hiddenInstruction(buildSubagentFallbackInstruction(m, context, text, isLong(text), mode))
+    return hiddenInstruction(buildSubagentFallbackInstruction(m, context, text, isLong(text)))
   }
 
   if (result.status === 'failed') {
@@ -318,7 +307,7 @@ export async function handlePreInvocation(payload, env = process.env) {
   const hasGuess = guesses(suggestion).length > 0
 
   // A wrong guess here cannot be taken back, so auto mode asks as well.
-  if (mode === 'ask' || verdict.risky) {
+  if (mode === 'ask' || !mayGoUnattended(text, { ...verdict, suggestion })) {
     const reviewId = await recordReview(
       {
         conversationId: payload.conversationId,

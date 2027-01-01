@@ -65,7 +65,7 @@ describe('isLong', () => {
 })
 
 describe('parseVerdict', () => {
-  const good = { open: ['A mı, B mi?'], quality: 30, impact: 45, risky: false, suggestion: "A'yı uygula" }
+  const good = { language: 'tr', open: ['A mı, B mi?'], quality: 30, impact: 45, risky: false, suggestion: "A'yı uygula" }
 
   test('düz ve kod bloğu içindeki JSON okunur', () => {
     assert.deepEqual(parseVerdict(JSON.stringify(good)), good)
@@ -81,6 +81,11 @@ describe('parseVerdict', () => {
 
   test('boş açık noktalar atılır', () => {
     assert.deepEqual(parseVerdict(JSON.stringify({ ...good, open: ['', '  '] }))?.open, [])
+  })
+
+  test('dil yoksa boş kalır, risk bilgisi yoksa riskli sayılır', () => {
+    const { language, risky, ...rest } = good
+    assert.deepEqual(parseVerdict(JSON.stringify(rest)), { ...rest, language: '', risky: true })
   })
 
   test('bozuk yanıt null döner', () => {

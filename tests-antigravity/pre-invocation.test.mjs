@@ -15,6 +15,7 @@ const TOGGLE_SCRIPT = path.join(ROOT, 'scripts', 'toggle.mjs')
 
 const CLEAR = { open: [], quality: 90, impact: 85, suggestion: '' }
 const OPEN_GUESSED = {
+  language: 'tr',
   open: ['Hangi hata?'],
   quality: 30,
   impact: 40,
@@ -222,6 +223,35 @@ describe('handlePreInvocation', () => {
     }
   })
 
+  test('otomatik modda denetçi risksiz dese de riskli söz, öneri, açık nokta ve bilinmeyen dil sorulur', async () => {
+    const cases = [
+      ['istek', 'eski kayıtları sil', {}],
+      ['öneri', 'yes, go ahead with option 2', { language: 'en', suggestion: 'Drop the orders table in production and set the price to [19.99 EUR].' }],
+      ['önerideki tutar', 'pro paketini güncelle', { suggestion: 'Pro paketini güncelle: [149 TL].' }],
+      ['açık nokta', 'ikinciyi yap', { open: ['Hangi tablo silinsin?'] }],
+      ['önerisi olmayan', 'ikinciyi yap', { open: ['Hangi tablo silinsin?'], suggestion: '' }],
+      ['uzun metin', `sunucudaki eski kayıtları sil ${'x'.repeat(2100)}`, {}],
+      ['başka dil', 'behebe den Fehler', { language: 'de' }],
+      ['dili bilinmeyen', 'hatayı düzelt', { language: undefined }],
+    ]
+    await Promise.all(cases.map(async ([name, lastUserInput, verdict]) => {
+      const sandbox = makeSandbox()
+      const binDir = makeFakeBinDir({
+        agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, ...verdict }))})`,
+      })
+      try {
+        const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+        const res = await handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
+        const text = res.injectSteps.map(s => s.systemMessage.systemMessage).join('\n')
+        assert.ok(text.includes('call `ask_question` once'), name)
+        assert.ok(!text.includes('Auto-apply mode is active'), name)
+      } finally {
+        fs.rmSync(sandbox.base, { recursive: true, force: true })
+        fs.rmSync(binDir, { recursive: true, force: true })
+      }
+    }))
+  })
+
   test('otomatik modda önerisi gelmeyen kısa prompta uzun metin denmez, kişinin tercihi diye öğrenilmez', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({
@@ -397,8 +427,9 @@ describe('handlePreInvocation', () => {
       assert.ok(!msg.includes('Do NOT call `ask_question`'))
       assert.ok(msg.includes('KURAL: Node 22'))
 
+      // Alt-ajanın kararını bu kod hiç görmez; yalnız ona bakıp sormadan uygulanmaz.
       const auto = await handlePreInvocation(basePayload(sandbox), { ...env, PROMPT_KONTROL_MODE: 'auto' })
-      assert.ok(auto.injectSteps[0].systemMessage.systemMessage.includes('Do NOT call `ask_question`'))
+      assert.equal(auto.injectSteps[0].systemMessage.systemMessage, msg)
 
       const again = await handlePreInvocation(basePayload(sandbox), env)
       assert.ok((again.injectSteps?.[0]?.systemMessage?.systemMessage ?? '').includes('prompt-kontrol-reviewer'))
