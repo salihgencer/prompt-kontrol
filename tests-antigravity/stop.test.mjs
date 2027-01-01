@@ -56,7 +56,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     })
     const env = {
       PATH: binDir,
-      PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+      PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       PROMPT_KONTROL_MODE: 'ask',
     }
 
@@ -135,7 +135,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
 
   test('!! bypass kaydı DB ye bypass olarak yazılır', async () => {
     const sandbox = makeSandbox()
-    const env = { PATH: sandbox.base, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: sandbox.base, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     try {
       await handlePreInvocation(
         {
@@ -165,7 +165,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
     })
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     try {
       await handlePreInvocation(
         {
@@ -227,7 +227,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     })
     const env = {
       PATH: binDir,
-      PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+      PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       PROMPT_KONTROL_MODE: 'ask',
     }
     try {
@@ -321,7 +321,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
       const sandbox = makeSandbox()
       const transcriptPath = path.join(sandbox.artifactDir, 'transcript.jsonl')
       const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})` })
-      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       const payload = { conversationId: 'c', cwd: sandbox.projectDir, transcriptPath, artifactDirectoryPath: sandbox.artifactDir }
       try {
         const asked = step('USER_INPUT', { content: '<USER_REQUEST>\nşunu düzelt\n</USER_REQUEST>' })
@@ -346,7 +346,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     try {
       await handlePreInvocation(
         {

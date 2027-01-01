@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { shorten } from './context.mjs'
 import { maskSecrets } from './mask.mjs'
-import { isHistoryOff, resolveStateDir } from './state.mjs'
+import { isHistoryOff, messages, resolveStateDir } from './state.mjs'
 
 const MAX_STORED_PROMPT = 2_000
 const MAX_STORED_SUGGESTION = 2_000
@@ -120,16 +120,16 @@ function purgeDeleted(db) {
   }
 }
 
-function sanitizeHintText(text) {
+export function sanitizeHintText(text) {
   return String(text ?? '')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
-function clip(value, max) {
+function clip(value, max, hidden) {
   if (typeof value !== 'string') return ''
-  return shorten(maskSecrets(value.trim()), max)
+  return shorten(maskSecrets(value.trim(), hidden), max)
 }
 
 function appendJsonlFallback(record, env) {
@@ -163,9 +163,10 @@ function emptyReport(days, project) {
 export async function recordReview(entry, env = process.env) {
   if (isHistoryOff(env)) return null
 
+  const { hidden } = messages(env)
   const createdAt = typeof entry?.createdAt === 'string' ? entry.createdAt : new Date().toISOString()
   const openList = Array.isArray(entry?.open)
-    ? entry.open.filter(one => typeof one === 'string' && one.trim() !== '').slice(0, 3).map(maskSecrets)
+    ? entry.open.filter(one => typeof one === 'string' && one.trim() !== '').slice(0, 3).map(one => maskSecrets(one, hidden))
     : []
   const payload = {
     created_at: createdAt,
@@ -173,16 +174,16 @@ export async function recordReview(entry, env = process.env) {
     project: typeof entry?.project === 'string' && entry.project.trim() ? entry.project.trim() : null,
     provider: typeof entry?.provider === 'string' ? entry.provider : null,
     status: typeof entry?.status === 'string' ? entry.status : 'unknown',
-    prompt: clip(entry?.prompt ?? '', MAX_STORED_PROMPT),
+    prompt: clip(entry?.prompt ?? '', MAX_STORED_PROMPT, hidden),
     quality: typeof entry?.quality === 'number' && Number.isFinite(entry.quality) ? Math.round(entry.quality) : null,
     impact: typeof entry?.impact === 'number' && Number.isFinite(entry.impact) ? Math.round(entry.impact) : null,
     open_json: JSON.stringify(openList),
-    suggestion: clip(entry?.suggestion ?? '', MAX_STORED_SUGGESTION),
+    suggestion: clip(entry?.suggestion ?? '', MAX_STORED_SUGGESTION, hidden),
     has_guesses: entry?.hasGuesses ? 1 : 0,
     latency_ms: typeof entry?.latencyMs === 'number' && Number.isFinite(entry.latencyMs) ? Math.max(0, Math.round(entry.latencyMs)) : null,
     outcome: typeof entry?.outcome === 'string' ? entry.outcome : null,
-    user_response: entry?.userResponse ? clip(entry.userResponse, MAX_STORED_REPLY) : null,
-    assistant_reply: entry?.assistantReply ? clip(entry.assistantReply, MAX_STORED_REPLY) : null,
+    user_response: entry?.userResponse ? clip(entry.userResponse, MAX_STORED_REPLY, hidden) : null,
+    assistant_reply: entry?.assistantReply ? clip(entry.assistantReply, MAX_STORED_REPLY, hidden) : null,
   }
 
   const sqlite = await loadSqlite()
@@ -226,6 +227,7 @@ export async function recordReview(entry, env = process.env) {
 
 export async function updateReviewOutcome(id, patch, env = process.env) {
   if (!Number.isInteger(id) || id <= 0) return false
+  const { hidden } = messages(env)
   return withDb(
     env,
     db => {
@@ -235,11 +237,11 @@ export async function updateReviewOutcome(id, patch, env = process.env) {
       const outcome = typeof patch?.outcome === 'string' ? patch.outcome : current.outcome
       const userResponse =
         typeof patch?.userResponse === 'string' && patch.userResponse.trim()
-          ? clip(patch.userResponse, MAX_STORED_REPLY)
+          ? clip(patch.userResponse, MAX_STORED_REPLY, hidden)
           : current.user_response
       const assistantReply =
         typeof patch?.assistantReply === 'string' && patch.assistantReply.trim()
-          ? clip(patch.assistantReply, MAX_STORED_REPLY)
+          ? clip(patch.assistantReply, MAX_STORED_REPLY, hidden)
           : current.assistant_reply
 
       db.prepare('UPDATE reviews SET outcome = ?, user_response = ?, assistant_reply = ? WHERE id = ?').run(
@@ -476,7 +478,7 @@ export async function getReport({ days = 30, project } = {}, env = process.env) 
           // Ignore malformed open_json.
         }
 
-        const projKey = r.project || '(bilinmiyor)'
+        const projKey = r.project || ''
         const acc = projectMap.get(projKey) ?? { project: projKey, total: 0, qSum: 0, qCnt: 0, iSum: 0, iCnt: 0 }
         acc.total += 1
         if (typeof r.quality === 'number') {

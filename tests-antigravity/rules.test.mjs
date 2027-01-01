@@ -117,8 +117,8 @@ describe('state', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-state-'))
     const pluginDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-pdata-'))
     try {
-      const skillEnv = { PROMPT_KONTROL_STATE_DIR: dir }
-      const hookEnv = { PROMPT_KONTROL_STATE_DIR: dir, PLUGIN_DATA: pluginDataDir }
+      const skillEnv = { PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: dir }
+      const hookEnv = { PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: dir, PLUGIN_DATA: pluginDataDir }
       assert.equal(resolveStateDir(skillEnv), dir)
       assert.equal(resolveStateDir(hookEnv), dir)
       assert.equal(isControlOff(hookEnv), false)
@@ -136,7 +136,7 @@ describe('state', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-corrupt-'))
     try {
       fs.writeFileSync(path.join(dir, 'state.json'), '{bozuk json', 'utf8')
-      assert.equal(isControlOff({ PROMPT_KONTROL_STATE_DIR: dir }), false)
+      assert.equal(isControlOff({ PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: dir }), false)
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

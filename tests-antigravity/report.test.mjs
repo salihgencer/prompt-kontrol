@@ -7,6 +7,7 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { getStatsSummary, listLearnings, recordReview } from '../scripts/lib/db.mjs'
+import { MESSAGES } from '../scripts/lib/messages.mjs'
 import { distillLearnings, formatReport } from '../scripts/report.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -15,7 +16,7 @@ const TOGGLE_SCRIPT = path.join(ROOT, 'scripts', 'toggle.mjs')
 
 function makeEnv() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-rep-'))
-  return { dir, env: { PATH: dir, PROMPT_KONTROL_STATE_DIR: dir } }
+  return { dir, env: { PATH: dir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: dir } }
 }
 
 describe('report.mjs (rapor, ogren, temizle)', () => {
@@ -33,7 +34,7 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
       topOpen: [],
       projects: [],
       recent: [],
-    })
+    }, MESSAGES.tr)
     assert.match(text, /henüz kayıt yok/i)
   })
 
@@ -174,7 +175,7 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
       topOpen: [],
       projects: [],
       recent: [],
-    })
+    }, MESSAGES.tr)
     assert.match(text, /Alt-ajan: 2/)
   })
 

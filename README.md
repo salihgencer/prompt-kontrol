@@ -117,22 +117,24 @@ Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesi
 - **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. Silme, veritabanına yazma, canlı ortam, push, ödeme veya mail içerebilecek açık kararlar bu modda da sorulur; riski denetçi değerlendirir. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
 - **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir.
 - **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`) ile tüm oturumlar için yönetilir.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir.
+- **Dil:** `/prompt-kontrol dil en` (`tr`, `oto`) soru, puan ve raporun dilini seçer; seçmezsen sistem diline bakılır. Komutların İngilizcesi de çalışır: `status`, `on`, `off`, `auto`, `history`, `language`, `report`, `learn`, `clear`.
 
 ### Yerel SQLite geçmişi ve gelişim takibi
 
 Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22.13+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
 
-Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `ghp_…`, özel anahtarlar) `[gizlendi]` olur. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
+Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `ghp_…`, özel anahtarlar) `[gizlendi]` (İngilizcede `[hidden]`) olur. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
 
 - `/prompt-kontrol kayit kapat` (`kayit aç`): Yeni kayıt tutmayı durdurur; kontrol çalışmaya devam eder.
-- `/prompt-kontrol rapor [gün]`: Toplam kontrol, kalite/etki ortalaması ve dönem trendi, en sık açık kalan noktalar, proje özeti ve son kayıtlar.
+- `/prompt-kontrol rapor [gün]`: Toplam kontrol, kalite/etki ortalaması ve dönem trendi, en sık açık kalan noktalar, proje özeti ve son kayıtlar (senin saat diliminle).
 - `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar.
 - `/prompt-kontrol temizle <gün|hepsi>`: Belirli günden eski veya tüm yerel geçmişi siler; silinen metin veritabanı dosyasından da çıkarılır.
 
 ### İsteğe bağlı ortam değişkenleri
 
 - `PROMPT_KONTROL_MODE`: Modu sabitler (`ask` veya `auto`) ve `/prompt-kontrol oto` seçiminin önüne geçer.
+- `PROMPT_KONTROL_LANG`: Dili sabitler (`tr` veya `en`) ve `/prompt-kontrol dil` seçiminin önüne geçer.
 - `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `sonnet` modelini değiştir (ör. `claude-opus-5-6`).
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.

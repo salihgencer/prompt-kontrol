@@ -8,7 +8,15 @@ import { buildHistoryHints, recordReview } from './lib/db.mjs'
 import { maskSecrets } from './lib/mask.mjs'
 import { reviewWithProviders } from './lib/providers.mjs'
 import { GUESS_NOTE, guesses, isLong, stripBypass } from './lib/rules.mjs'
-import { hashText, isControlOff, readTurnState, resolveMode, resolveStateDir, writeTurnState } from './lib/state.mjs'
+import {
+  hashText,
+  isControlOff,
+  messages,
+  readTurnState,
+  resolveMode,
+  resolveStateDir,
+  writeTurnState,
+} from './lib/state.mjs'
 
 /** `/name …`, not a path such as `/Users/ada/note.md`. */
 function isCommand(text) {
@@ -42,7 +50,7 @@ function writeLastError(errors, env) {
   try {
     const dir = resolveStateDir(env)
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const line = `${new Date().toISOString()} | ${maskSecrets(errors.join(' ; '))}\n`
+    const line = `${new Date().toISOString()} | ${maskSecrets(errors.join(' ; '), messages(env).hidden)}\n`
     fs.writeFileSync(path.join(dir, 'last-error.log'), line, { encoding: 'utf8', mode: 0o600 })
   } catch {
     // Fail open.
@@ -74,22 +82,22 @@ function hiddenInstruction(message) {
   }
 }
 
-function buildAskInstruction(verdict, suggestion, originalPrompt) {
+function buildAskInstruction(m, verdict, suggestion, originalPrompt) {
   const hasGuess = guesses(suggestion).length > 0
   const options =
     suggestion === ''
-      ? ['Benimkini olduğu gibi uygula', 'Vazgeç, düzenleyip yeniden yazacağım']
+      ? [m.applyMine, m.rewriteMine]
       : hasGuess
-        ? ['Öneriyi uygula', 'Benimkini olduğu gibi uygula']
-        : ['(Recommended) Öneriyi uygula', 'Benimkini olduğu gibi uygula']
+        ? [m.applySuggestion, m.applyMine]
+        : [`(Recommended) ${m.applySuggestion}`, m.applyMine]
 
   const questionLines = [
-    `Kalite ${verdict.quality} · Etki ${verdict.impact} (tahmin)`,
-    `Açık kalan:\n${verdict.open.map(item => `- ${item}`).join('\n')}`,
+    `${m.score(verdict.quality, verdict.impact)} ${m.estimate}`,
+    `${m.stillOpen}:\n${verdict.open.map(item => `- ${item}`).join('\n')}`,
     ...(suggestion === ''
       ? []
-      : [`Öneri${hasGuess ? ' ([ ] içindekiler tahmin)' : ''}:\n${suggestion}`]),
-    'Ne yapalım?',
+      : [`${m.suggestion(hasGuess)}:\n${suggestion}`]),
+    m.whatNow,
   ].join('\n\n')
 
   const parts = [
@@ -97,10 +105,10 @@ function buildAskInstruction(verdict, suggestion, originalPrompt) {
     `Question text to show verbatim:\n${questionLines}`,
     `Options:\n${options.map(opt => `- ${opt}`).join('\n')}`,
     'After the user replies:',
-    '- If they pick "Öneriyi uygula", execute the suggested prompt.',
-    '- If they pick "Benimkini olduğu gibi uygula", execute their original prompt as written.',
+    `- If they pick "${m.applySuggestion}", execute the suggested prompt.`,
+    `- If they pick "${m.applyMine}", execute their original prompt as written.`,
     '- If they write custom text in the write-in field, treat it as additional detail appended to their original prompt and execute.',
-    '- If they skip or pick "Vazgeç, düzenleyip yeniden yazacağım", do not make changes; briefly acknowledge and wait for their revised prompt.',
+    `- If they skip or pick "${m.rewriteMine}", do not make changes; briefly acknowledge and wait for their revised prompt.`,
   ]
 
   if (hasGuess) {
@@ -111,14 +119,15 @@ function buildAskInstruction(verdict, suggestion, originalPrompt) {
   return parts.join('\n\n')
 }
 
-function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt, mode) {
+function buildSubagentFallbackInstruction(m, context, originalPrompt, isLongPrompt, mode) {
+  const score = m.score('<quality>', '<impact>')
   if (mode === 'ask') {
     return [
       '[prompt-kontrol] No local reviewer CLI (claude, agy, codex) was found on PATH.',
       'Before taking any action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
       'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
-      '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
-      `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`Kalite <quality> · Etki <impact> (tahmin)\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
+      `- If \`open\` is empty (\`[]\`), start your response with a single short line \`${score}\` and immediately carry out the user request.`,
+      `- If \`open\` is non-empty, do NOT run other tools yet; call \`ask_question\` showing \`${score} ${m.estimate}\`, the open points${isLongPrompt ? ' (omit the suggestion because the prompt is long)' : ', and the suggestion (noting `[ ]` items are guesses if present)'} with options to apply the suggestion or original prompt.`,
       `If the user proceeds with any [square bracket] guess intact: ${GUESS_NOTE}`,
       context,
       `<prompt>\n${originalPrompt}\n</prompt>`,
@@ -129,11 +138,11 @@ function buildSubagentFallbackInstruction(context, originalPrompt, isLongPrompt,
     '[prompt-kontrol] Auto-apply mode is active and no local reviewer CLI (claude, agy, codex) was found on PATH.',
     'Before taking any other action on this turn, invoke the `prompt-kontrol-reviewer` subagent (model: flash) once with the collected context and user prompt below.',
     'Wait for its JSON verdict `{"open":[...],"quality":0-100,"impact":0-100,"risky":true|false,"suggestion":"..."}`:',
-    '- If `open` is empty (`[]`), start your response with a single short line `Kalite <quality> · Etki <impact>` and immediately carry out the user request.',
+    `- If \`open\` is empty (\`[]\`), start your response with a single short line \`${score}\` and immediately carry out the user request.`,
     '- If `open` is non-empty and `risky` is not `false`, do NOT act on a guess: call `ask_question` with the open points and options to apply the suggestion (if any) or the original prompt, and wait for the answer.',
     isLongPrompt
-      ? '- If `open` is non-empty and `risky` is `false`, Do NOT call `ask_question` for prompt-kontrol. Start your response with `Kalite <quality> · Etki <impact> · Uzun metin olduğu için özgün prompt uygulanıyor`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.'
-      : '- If `open` is non-empty and `risky` is `false`, Do NOT call `ask_question` for prompt-kontrol. Start your response with `**Prompt Kontrol** · Kalite <quality> · Etki <impact> · Öneri uygulandı` followed by a blockquote of `suggestion`, then immediately execute that improved `suggestion` directly instead of the raw user input.',
+      ? `- If \`open\` is non-empty and \`risky\` is \`false\`, Do NOT call \`ask_question\` for prompt-kontrol. Start your response with \`${score} · ${m.tooLong}\`, resolve the open points sensibly from the codebase, and immediately carry out the original prompt.`
+      : `- If \`open\` is non-empty and \`risky\` is \`false\`, Do NOT call \`ask_question\` for prompt-kontrol. Start your response with \`**Prompt Kontrol** · ${score} · ${m.applied}\` followed by a blockquote of \`suggestion\`, then immediately execute that improved \`suggestion\` directly instead of the raw user input.`,
     `Assumption note when executing any [square bracket] inference: ${GUESS_NOTE}`,
     context,
     `<prompt>\n${originalPrompt}\n</prompt>`,
@@ -213,6 +222,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     writeTurnState(payload.artifactDirectoryPath, payload.conversationId, { lastAskedHash: null })
   }
 
+  const m = messages(env)
   const startedAt = Date.now()
   const [baseContext, historyHints] = await Promise.all([
     collectContext({
@@ -246,7 +256,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'no_cli',
       lastReviewHash: hashText(text),
     })
-    return hiddenInstruction(buildSubagentFallbackInstruction(context, text, isLong(text), mode))
+    return hiddenInstruction(buildSubagentFallbackInstruction(m, context, text, isLong(text), mode))
   }
 
   if (result.status === 'failed') {
@@ -268,7 +278,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'failed',
       lastReviewHash: hashText(text),
     })
-    return userBadge('Prompt kontrol edilemedi, olduğu gibi gitti')
+    return userBadge(m.checkFailed)
   }
 
   try {
@@ -301,7 +311,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'clear',
       lastReviewHash: hashText(text),
     })
-    return userBadge(`Kalite ${verdict.quality} · Etki ${verdict.impact}`)
+    return userBadge(m.score(verdict.quality, verdict.impact))
   }
 
   const suggestion = isLong(text) ? '' : verdict.suggestion
@@ -332,7 +342,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'open',
       lastReviewHash: hashText(text),
     })
-    return hiddenInstruction(buildAskInstruction(verdict, suggestion, text))
+    return hiddenInstruction(buildAskInstruction(m, verdict, suggestion, text))
   }
 
   if (suggestion !== '') {
@@ -350,7 +360,7 @@ export async function handlePreInvocation(payload, env = process.env) {
         hasGuesses: hasGuess,
         latencyMs,
         outcome: 'auto_accepted',
-        userResponse: '(otomatik uygulandı)',
+        userResponse: m.storedApplied,
       },
       env,
     )
@@ -363,7 +373,7 @@ export async function handlePreInvocation(payload, env = process.env) {
 
     const quotedSuggestion = suggestion.replace(/\r?\n/g, '\n> ')
     const badge = [
-      `**Prompt Kontrol** · Kalite ${verdict.quality} · Etki ${verdict.impact} · Öneri uygulandı${hasGuess ? ' (`[ ]` varsayım)' : ''}`,
+      `**Prompt Kontrol** · ${m.score(verdict.quality, verdict.impact)} · ${m.applied}${hasGuess ? ` ${m.assumptions}` : ''}`,
       `> ${quotedSuggestion}`,
     ].join('\n')
 
@@ -395,7 +405,7 @@ export async function handlePreInvocation(payload, env = process.env) {
 
   // No suggestion: a long prompt keeps its pasted details, or the reviewer gave none.
   // The open considerations go along as non-blocking guidance.
-  const reason = isLong(text) ? 'Uzun metin olduğu için' : 'Öneri gelmedi,'
+  const reason = isLong(text) ? m.tooLong : m.noSuggestion
   const reviewId = await recordReview(
     {
       conversationId: payload.conversationId,
@@ -411,7 +421,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       latencyMs,
       // Not `original`: the person did not choose this, so nothing is learned from it.
       outcome: 'auto_original',
-      userResponse: `(${reason} özgün prompt uygulandı)`,
+      userResponse: `(${reason})`,
     },
     env,
   )
@@ -429,7 +439,7 @@ export async function handlePreInvocation(payload, env = process.env) {
         systemMessage: {
           systemMessage: '',
           metadata: {
-            user_markdown: `Kalite ${verdict.quality} · Etki ${verdict.impact} · ${reason} özgün prompt uygulanıyor`,
+            user_markdown: `${m.score(verdict.quality, verdict.impact)} · ${reason}`,
           },
         },
       },

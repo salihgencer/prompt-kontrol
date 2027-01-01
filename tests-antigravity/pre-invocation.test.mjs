@@ -65,7 +65,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
         PROMPT_KONTROL_INTERNAL: '1',
       })
       assert.deepEqual(res, {})
@@ -81,7 +81,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox, { invocationNum: 1 }), {
         PATH: binDir,
-        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {})
     } finally {
@@ -94,7 +94,7 @@ describe('handlePreInvocation', () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.exit(99)` })
     try {
-      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       assert.deepEqual(await handlePreInvocation(basePayload(sandbox, { lastUserInput: '/plan' }), env), {})
       assert.deepEqual(await handlePreInvocation(basePayload(sandbox, { lastUserInput: '   ' }), env), {})
     } finally {
@@ -109,7 +109,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(
         basePayload(sandbox, { lastUserInput: 'hatayı düzelt !!' }),
-        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
+        { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
       )
       assert.equal(res.injectSteps?.length, 1)
       const msg = res.injectSteps[0].systemMessage.systemMessage
@@ -129,7 +129,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {
         injectSteps: [
@@ -153,7 +153,7 @@ describe('handlePreInvocation', () => {
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
     })
     try {
-      const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+      const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
       const res = await handlePreInvocation(basePayload(sandbox), env)
       assert.equal(res.injectSteps?.length, 2)
       const badge = res.injectSteps[0].systemMessage.metadata.user_markdown
@@ -179,7 +179,7 @@ describe('handlePreInvocation', () => {
     try {
       const env = {
         PATH: binDir,
-        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       }
       const first = await handlePreInvocation(basePayload(sandbox), env)
       const msg = first.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
@@ -209,7 +209,7 @@ describe('handlePreInvocation', () => {
         agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, risky }))})`,
       })
       try {
-        const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+        const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
         const res = await handlePreInvocation(basePayload(sandbox), env)
         const text = res.injectSteps.map(s => s.systemMessage.systemMessage).join('\n')
         assert.equal(text.includes('call `ask_question` once'), isAsked, String(risky))
@@ -227,7 +227,7 @@ describe('handlePreInvocation', () => {
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify({ ...OPEN_GUESSED, suggestion: '' }))})`,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     const textOf = res =>
       res.injectSteps.map(s => `${s.systemMessage.metadata?.user_markdown ?? ''}\n${s.systemMessage.systemMessage}`).join('\n')
     try {
@@ -256,7 +256,7 @@ describe('handlePreInvocation', () => {
     const step = (type, content) => JSON.stringify({ step_index: 1, source: 'MODEL', type, status: 'DONE', content })
     const asked = text => step('USER_INPUT', `<USER_REQUEST>\n${text}\n</USER_REQUEST>`)
     const write = (...lines) => fs.writeFileSync(basePayload(sandbox).transcriptPath, lines.join('\n'))
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
     const count = () => (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').length : 0)
     try {
@@ -283,7 +283,7 @@ describe('handlePreInvocation', () => {
   test('görselli mesaj kontrol edilmez, sesle yazılan edilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})` })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
     const write = media =>
       fs.writeFileSync(
@@ -310,7 +310,7 @@ describe('handlePreInvocation', () => {
   test('dosya yoluyla başlayan mesaj komut sayılmaz', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})` })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const run = lastUserInput => handlePreInvocation(basePayload(sandbox, { lastUserInput }), env)
     try {
       assert.ok((await run('/Users/ada/not.md dosyasını incele')).injectSteps)
@@ -328,7 +328,7 @@ describe('handlePreInvocation', () => {
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN_GUESSED))})`,
     })
-    const env = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
     const toggle = (args, extra = {}) =>
       execFileSync(process.execPath, ['--no-warnings', TOGGLE_SCRIPT, ...args], {
         env: { ...env, ...extra },
@@ -371,7 +371,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(
         basePayload(sandbox, { lastUserInput: `bunu düzelt ${'x'.repeat(2100)}` }),
-        { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' },
+        { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' },
       )
       const combined = (res.injectSteps ?? [])
         .map(s => `${s.systemMessage?.systemMessage ?? ''}\n${s.systemMessage?.metadata?.user_markdown ?? ''}`)
@@ -389,7 +389,7 @@ describe('handlePreInvocation', () => {
     const emptyBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-no-cli-'))
     fs.writeFileSync(path.join(sandbox.projectDir, 'AGENTS.md'), 'KURAL: Node 22', 'utf8')
     try {
-      const env = { PATH: emptyBin, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+      const env = { PATH: emptyBin, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       const res = await handlePreInvocation(basePayload(sandbox), env)
       const msg = res.injectSteps?.[0]?.systemMessage?.systemMessage ?? ''
       assert.ok(msg.includes('prompt-kontrol-reviewer'))
@@ -414,7 +414,7 @@ describe('handlePreInvocation', () => {
     try {
       const res = await handlePreInvocation(basePayload(sandbox), {
         PATH: binDir,
-        PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
+        PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir,
       })
       assert.deepEqual(res, {
         injectSteps: [
@@ -444,8 +444,8 @@ describe('CLI giriş noktaları (pre-invocation.mjs & toggle.mjs)', () => {
     const binDir = makeFakeBinDir({
       agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
     })
-    const skillEnv = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
-    const hookEnv = { PATH: binDir, PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PLUGIN_DATA: pluginDataDir }
+    const skillEnv = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const hookEnv = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PLUGIN_DATA: pluginDataDir }
     try {
       const offOut = execFileSync(process.execPath, [TOGGLE_SCRIPT, 'off'], { env: skillEnv, encoding: 'utf8' })
       assert.match(offOut, /kapatıldı/i)

@@ -9,8 +9,11 @@ import {
   getRecentReviewsForLearning,
   getReport,
   listLearnings,
+  sanitizeHintText,
   upsertLearning,
 } from './lib/db.mjs'
+import { MESSAGES, plainWord } from './lib/messages.mjs'
+import { messages } from './lib/state.mjs'
 
 function formatDelta(delta) {
   if (delta === null || delta === undefined) return ''
@@ -19,35 +22,36 @@ function formatDelta(delta) {
   return ' (0)'
 }
 
-function shortProject(proj) {
-  if (!proj || proj === '(bilinmiyor)') return '(bilinmiyor)'
-  return path.basename(proj) || proj
+function shortProject(m, proj) {
+  return proj ? path.basename(proj) || proj : m.unknownProject
 }
 
-function shortDate(iso) {
-  if (!iso || iso.length < 16) return iso || ''
-  return `${iso.slice(5, 10)} ${iso.slice(11, 16)}`
+/** The stored UTC time in the person's own time zone, as their region writes it. */
+function shortDate(m, iso) {
+  const date = new Date(iso ?? '')
+  if (Number.isNaN(date.getTime())) return iso || ''
+  // en-GB stays en-GB; a region of another language would bring its month names.
+  const system = Intl.DateTimeFormat().resolvedOptions().locale
+  const locale = system.slice(0, 2) === m.locale.slice(0, 2) ? system : m.locale
+  return new Intl.DateTimeFormat(locale, {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
 }
 
-export function formatReport(data) {
-  const scopeLabel = data.project ? ` · proje: ${shortProject(data.project)}` : ''
-  const header = `Prompt Kontrol Raporu (son ${data.days} gün${scopeLabel})`
+export function formatReport(data, m = messages()) {
+  const header = m.reportTitle(data.days, data.project ? shortProject(m, data.project) : '')
 
-  if (data.total === 0) {
-    return `${header}\nBu aralıkta henüz kayıt yok.`
-  }
+  if (data.total === 0) return `${header}\n${m.reportEmpty}`
 
-  const lines = [
-    header,
-    `Kontrol: ${data.total} · Net: ${data.counts.clear} · Açık karar: ${data.counts.open} · Bypass (!!): ${data.counts.bypass}` +
-      (data.counts.no_cli > 0 ? ` · Alt-ajan: ${data.counts.no_cli}` : '') +
-      (data.counts.failed > 0 ? ` · Başarısız: ${data.counts.failed}` : ''),
-  ]
+  const lines = [header, m.counts({ total: data.total, ...data.counts })]
 
   if (data.avgQuality !== null || data.avgImpact !== null) {
-    const q = data.avgQuality !== null ? `Kalite ${data.avgQuality}${formatDelta(data.qualityDelta)}` : 'Kalite -'
-    const i = data.avgImpact !== null ? `Etki ${data.avgImpact}${formatDelta(data.impactDelta)}` : 'Etki -'
-    lines.push(`Ortalama: ${q} · ${i}`)
+    const q = data.avgQuality !== null ? `${data.avgQuality}${formatDelta(data.qualityDelta)}` : '-'
+    const i = data.avgImpact !== null ? `${data.avgImpact}${formatDelta(data.impactDelta)}` : '-'
+    lines.push(m.average(m.score(q, i)))
   }
 
   const outcomePairs = Object.entries(data.outcomes || {})
@@ -55,37 +59,37 @@ export function formatReport(data) {
     .sort((a, b) => b[1] - a[1])
     .map(([key, count]) => `${key}: ${count}`)
   if (outcomePairs.length > 0) {
-    lines.push(`Sonuç dağılımı: ${outcomePairs.join(' · ')}`)
+    lines.push(m.outcomes(outcomePairs.join(' · ')))
   }
 
   if (data.topOpen.length > 0) {
-    lines.push('', 'En sık açık kalanlar:')
+    lines.push('', m.topOpen)
     for (const item of data.topOpen) {
       lines.push(`- ${item.question} (${item.count})`)
     }
   }
 
   if (!data.project && data.projects.length > 0) {
-    lines.push('', 'Proje özeti:')
+    lines.push('', m.projects)
     for (const proj of data.projects) {
       const scores =
         proj.avgQuality !== null && proj.avgImpact !== null
-          ? ` · Kalite ${proj.avgQuality} · Etki ${proj.avgImpact}`
+          ? m.score(proj.avgQuality, proj.avgImpact)
           : ''
-      lines.push(`- ${shortProject(proj.project)}: ${proj.total} kontrol${scores}`)
+      lines.push(m.projectLine(shortProject(m, proj.project), proj.total, scores))
     }
   }
 
   if (data.recent.length > 0) {
-    lines.push('', 'Son kayıtlar:')
+    lines.push('', m.recent)
     for (const row of data.recent) {
       const scoreText =
         typeof row.quality === 'number' && typeof row.impact === 'number'
-          ? `K:${row.quality} E:${row.impact}`
-          : 'K:- E:-'
+          ? m.shortScore(row.quality, row.impact)
+          : m.shortScore('-', '-')
       const stateText = row.outcome && row.outcome !== row.status ? `${row.status} -> ${row.outcome}` : row.status
       const snippet = String(row.prompt || '').replace(/\s+/g, ' ').slice(0, 70)
-      lines.push(`- ${shortDate(row.createdAt)} | ${scoreText} | ${stateText} | "${snippet}"`)
+      lines.push(`- ${shortDate(m, row.createdAt)} | ${scoreText} | ${stateText} | "${snippet}"`)
     }
   }
 
@@ -94,6 +98,13 @@ export function formatReport(data) {
 
 export async function distillLearnings({ project, env = process.env } = {}) {
   const scope = project || 'global'
+  const m = messages(env)
+  const known = new Set((await listLearnings(scope, env)).map(item => item.note))
+  /** A note learned in the other language stays that note, rather than being learned twice. */
+  const noteFor = (name, text) =>
+    Object.values(MESSAGES)
+      .map(one => one[name](text))
+      .find(note => known.has(sanitizeHintText(note))) ?? m[name](text)
   const rows = await getRecentReviewsForLearning({ limit: 50, project }, env)
   const saved = []
 
@@ -121,7 +132,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const [question, count] of [...gapCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
     if (count < 2) continue
-    const note = `Sık açık kalan soru: ${question}`
+    const note = noteFor('commonGap', question)
     if (await upsertLearning({ scope, kind: 'common_gap', note, seen: count }, env)) {
       saved.push({ scope, kind: 'common_gap', note })
     }
@@ -129,7 +140,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const [question, count] of [...rejectedOpens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
     if (count < 2) continue
-    const note = `Kullanıcı bu uyarıda kendi promptunu tercih etti: ${question}`
+    const note = noteFor('preferredOwn', question)
     if (await upsertLearning({ scope, kind: 'skip_pattern', note, seen: count }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
@@ -137,7 +148,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const [prompt, count] of [...bypassCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)) {
     if (count < 2) continue
-    const note = `!! ile sık geçilen rutin komut: "${prompt}"`
+    const note = noteFor('oftenBypassed', prompt)
     if (await upsertLearning({ scope, kind: 'skip_pattern', note, seen: count }, env)) {
       saved.push({ scope, kind: 'skip_pattern', note })
     }
@@ -147,7 +158,8 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 }
 
 async function runCli(argv, env = process.env) {
-  const cmd = (argv[0] || 'rapor').trim().toLowerCase()
+  const m = messages(env)
+  const cmd = plainWord(argv[0]) || 'rapor'
   const rest = argv.slice(1)
 
   if (cmd === 'rapor' || cmd === 'report') {
@@ -167,29 +179,29 @@ async function runCli(argv, env = process.env) {
       }
     }
     const data = await getReport({ days, project }, env)
-    console.log(formatReport(data))
+    console.log(formatReport(data, m))
     return
   }
 
   if (cmd === 'ogren' || cmd === 'öğren' || cmd === 'learn') {
-    const sub = (rest[0] || '').trim().toLowerCase()
+    const sub = plainWord(rest[0])
     if (sub === 'temizle' || sub === 'clear') {
       const rawScope = (rest[1] || '').trim()
       const lowerScope = rawScope.toLowerCase()
       const scope = rawScope && lowerScope !== 'hepsi' && lowerScope !== 'all' ? rawScope : undefined
       const removed = await clearLearnings(scope, env)
-      console.log(`Öğrenilmiş kurallar sıfırlandı (${removed} kayıt silindi).`)
+      console.log(m.learningsCleared(removed))
       return
     }
     if (sub === 'liste' || sub === 'list') {
       const items = await listLearnings(undefined, env)
       if (items.length === 0) {
-        console.log('Henüz öğrenilmiş kural yok.')
+        console.log(m.noLearnings)
         return
       }
-      console.log('Öğrenilmiş kurallar:')
+      console.log(m.learnings)
       for (const item of items) {
-        console.log(`- [${item.scope === 'global' ? 'global' : shortProject(item.scope)} / ${item.kind}] (${item.hits}x) ${item.note}`)
+        console.log(`- [${item.scope === 'global' ? 'global' : shortProject(m, item.scope)} / ${item.kind}] (${item.hits}x) ${item.note}`)
       }
       return
     }
@@ -206,10 +218,10 @@ async function runCli(argv, env = process.env) {
     }
     const { reviewed, saved } = await distillLearnings({ project, env })
     if (saved.length === 0) {
-      console.log(`Son ${reviewed} kayıt tarandı; henüz tekrarlayan yeni bir kalıp (en az 2x) bulunamadı.`)
+      console.log(m.nothingLearned(reviewed))
       return
     }
-    console.log(`${reviewed} kayıt analiz edildi, ${saved.length} kalıp öğrenildi:`)
+    console.log(m.learned(reviewed, saved.length))
     for (const item of saved) {
       console.log(`- [${item.kind}] ${item.note}`)
     }
@@ -217,28 +229,28 @@ async function runCli(argv, env = process.env) {
   }
 
   if (cmd === 'temizle' || cmd === 'clear') {
-    const target = (rest[0] || '').trim().toLowerCase()
+    const target = plainWord(rest[0])
     if (!target) {
-      console.log('Yanlışlıkla silmeyi önlemek için kapsam belirtin: `temizle <gün>` (ör. `temizle 30`) veya `temizle hepsi`.')
+      console.log(m.clearNeedsScope)
       return
     }
     if (target === 'hepsi' || target === 'all') {
       const reviewsRemoved = await clearReviews({}, env)
       const learningsRemoved = await clearLearnings(undefined, env)
-      console.log(`Geçmiş temizlendi: ${reviewsRemoved} kontrol kaydı ve ${learningsRemoved} öğrenilmiş kural silindi.`)
+      console.log(m.clearedAll(reviewsRemoved, learningsRemoved))
       return
     }
     if (/^\d+$/.test(target) && Number(target) > 0) {
       const days = Number(target)
       const removed = await clearReviews({ olderThanDays: days }, env)
-      console.log(`${days} günden eski ${removed} kontrol kaydı silindi.`)
+      console.log(m.clearedOld(days, removed))
       return
     }
-    console.log('Geçersiz parametre. Kullanım: `temizle <gün>` veya `temizle hepsi`.')
+    console.log(m.clearInvalid)
     return
   }
 
-  console.log('Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|proje|global] | temizle <gün|hepsi>]')
+  console.log(m.reportUsage)
 }
 
 function isMainModule() {

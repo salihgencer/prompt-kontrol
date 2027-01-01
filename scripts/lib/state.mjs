@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { MESSAGES, systemLanguage } from './messages.mjs'
+
 export function resolveStateDir(env = process.env) {
   const custom = env?.PROMPT_KONTROL_STATE_DIR?.trim()
   if (custom) return custom
@@ -58,6 +60,27 @@ export function resolveMode(env = process.env) {
 
 export function setMode(mode, env = process.env) {
   patchState({ mode: mode === 'auto' ? 'auto' : 'ask' }, env)
+}
+
+/** The language forced by PROMPT_KONTROL_LANG, or null when it is unset or unknown. */
+export function languageFromEnv(env = process.env) {
+  const raw = env?.PROMPT_KONTROL_LANG?.trim().toLowerCase()
+  return raw === 'tr' || raw === 'en' ? raw : null
+}
+
+/** The language the person chose, or null when it follows the system. */
+export function chosenLanguage(env = process.env) {
+  const stored = readState(env).language
+  return languageFromEnv(env) ?? (stored === 'tr' || stored === 'en' ? stored : null)
+}
+
+/** `tr`, `en`, or null to follow the system again. */
+export function setLanguage(language, env = process.env) {
+  patchState({ language }, env)
+}
+
+export function messages(env = process.env) {
+  return MESSAGES[chosenLanguage(env) ?? systemLanguage(env)]
 }
 
 export function isHistoryOff(env = process.env) {
