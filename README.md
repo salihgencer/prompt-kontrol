@@ -1,74 +1,78 @@
 # prompt-kontrol
 
-Claude Code'a veya [Antigravity'ye](#antigravity) yazdığın promptu sohbet bağlamıyla kontrol eden bir eklenti. Açık bir karar kaldıysa kalite ve etki puanını, eksikleri ve daha iyi bir hali gösterir, seçimi sana bırakır. Her şey netse prompt birkaç saniyede gider, puan kısaca görünür.
+[Türkçe](README.tr.md)
 
-Öneride `[köşeli parantez]` içindekiler denetçinin tahminidir: yanlışsa değiştir, doğruysa öyle bırak.
+A plugin that checks the prompt you write to Claude Code or [Antigravity](#antigravity) against the conversation so far. When a decision is still open, it shows a quality and impact score, what is missing and a better version, and leaves the choice to you. When everything is clear, the prompt goes out in a few seconds and the score shows briefly.
 
-Bir kavramı adını koymadan anlattıysan öneri teknik terimini de ekler: "dosyalar kullanıcıya en yakın sunucudan gelsin `[CDN]`". Denetçinin eklediği kontrolün yerleşik bir adı varsa (ör. regresyon testi, smoke test) onu da yazar. Terim yalnız zaten öneri çıkan mesajlarda ve işi etkiliyorsa eklenir; net bir mesaj terim eksik diye durdurulmaz.
+Text in `[square brackets]` in a suggestion is the reviewer's guess: change it if it is wrong, leave it if it is right.
 
-Fiyat, indirim, vergi, komisyon gibi para değerleri tahmin edilmez. Söylemediysen öneri ajana mevcut değeri göstermesini ve yenisini sana sormasını yazar; Antigravity'de otomatik uygulama açık olsa da önce sana sorulur.
+When you describe a concept without naming it, the suggestion adds the technical term: "serve the files from the server nearest to the user `[CDN]`". When a check that the reviewer adds has an established name (such as regression test or smoke test), it writes that too. Terms are added only to prompts that get a suggestion anyway, and only when they affect the work; a clear prompt is never held back for a missing term.
 
-## Kurulum
+Amounts of money such as prices, discounts, taxes and commissions are never guessed. If you did not give one, the suggestion tells the agent to show the current value and ask you for the new one; in Antigravity you are asked first even with auto-apply on.
 
-Bu bölüm Claude Code içindir; Antigravity kurulumu [aşağıda](#antigravity).
+The interface is in English and Turkish. You can write prompts in any language: questions and suggestions come in the language of your prompt.
 
-Claude Code satırına yaz:
+## Install
+
+This section is for Claude Code; for Antigravity see [below](#antigravity).
+
+In Claude Code, type:
 
 ```
 /plugin install prompt-kontrol --marketplace salihgencer/prompt-kontrol
 ```
 
-Kaynağı eklemek için `y`, sonra kapsam olarak kullanıcıyı seç. Terminalden kurmak için:
+Answer `y` to add the source, then pick the user scope. To install from a terminal:
 
 ```bash
 claude plugin install prompt-kontrol --marketplace salihgencer/prompt-kontrol
 ```
 
-Güncel bir Claude Code gerekir (macOS'ta 2.1.358 ile denendi, Windows'ta henüz doğrulanmadı).
+You need a recent Claude Code (tried with 2.1.358 on macOS, not yet verified on Windows).
 
-### Güncelleme
+### Update
 
 ```bash
 claude plugin marketplace update prompt-kontrol-yerel
 claude plugin update prompt-kontrol@prompt-kontrol-yerel
 ```
 
-Sonra açık oturumlarda `/reload-plugins` yaz veya oturumu yeniden başlat. Kurulu sürümü `claude plugin list` gösterir.
+Then type `/reload-plugins` in open sessions, or restart them. `claude plugin list` shows the installed version.
 
-Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak için `/plugin` → **Marketplaces** → `prompt-kontrol-yerel` → otomatik güncelleme. Açıkken `main`'e giren yeni sürüm sana sorulmadan kurulur ([ayrıntı](https://code.claude.com/docs/en/plugins/loading.md#when-auto-update-runs)).
+Claude Code does not update third-party sources by itself. To turn that on: `/plugin` → **Marketplaces** → `prompt-kontrol-yerel` → auto-update. While it is on, a new version that reaches `main` is installed without asking you ([details](https://code.claude.com/docs/en/plugins/loading.md#when-auto-update-runs)).
 
-## Kullanım
+## Use
 
-- **Öneriyi satıra al:** metin satıra gelir, düzeltip gönderirsin.
-- **Öneriyi gönder** / **Benimkini gönder:** beklemeden gider.
-- **Esc:** hiçbir şey gitmez, metnin satırda kalır.
-- Sona `!!` koy: o prompt kontrolsüz gider.
-- `/prompt-kontrol`: kontrolü bütün oturumlar için açar veya kapatır.
-- `/prompt-kontrol süre 30`: 30 saniye cevap vermezsen öneri kendiliğinden gönderilir (5-600 saniye). `süre kapat` kapatır, `süre` şu anki ayarı gösterir. Başta kapalıdır.
-- `/prompt-kontrol çeviri aç`: mesajların Claude'a İngilizce gider (`çeviri kapat` kapatır). Başta kapalıdır.
-- `/prompt-kontrol dil en`: pencere ve cevapların dili (`tr`, `en`, `oto`). Seçmezsen Claude Code'un dil ayarına, o yoksa sistem diline bakılır; Türkçe değilse İngilizce olur.
-- Komutların İngilizcesi de çalışır: `timer 30`, `translate on`, `language tr`.
+- **Edit the suggestion:** the text goes to the prompt box, you correct it and send it.
+- **Send the suggestion** / **Send mine:** goes out right away.
+- **Esc:** nothing is sent, your text stays in the prompt box.
+- End with `!!`: that prompt goes out unchecked.
+- `/prompt-kontrol`: turns the check on or off for all sessions.
+- `/prompt-kontrol timer 30`: if you do not answer for 30 seconds, the suggestion is sent by itself (5-600 seconds). `timer off` turns it off, `timer` shows the current setting. Off by default.
+- `/prompt-kontrol translate on`: Claude gets your prompts in English (`translate off` turns it off). Off by default.
+- `/prompt-kontrol language tr`: the language of the dialogs and answers (`tr`, `en`, `auto`). Without a choice, Claude Code's own language setting counts, then the system's; anything but Turkish gives English.
+- The Turkish words work too: `süre 30`, `çeviri aç`, `dil en`.
 
-Süre açıkken soru, geri sayan bir panelde gelir. Bir tuşa basarsan, "Sayacı durdur"a tıklarsan veya satıra yazarsan sayaç durur ve senin cevabını bekler. Silme, veritabanına yazma, canlı ortam, push, ödeme, mail içerebilen veya para tutarı eksik işlerde süre işlemez. Riski denetçi ve bir sözcük listesi belirler; ikisi de yanılabilir, bu yüzden canlı sistemlerde çalışırken süreyi kapalı tut. Liste Türkçe ve İngilizce bilir; başka dilde yazılan mesajda süre hiç işlemez. Süre dolunca giden öneriyi onaylamadığın Claude'a bildirilir, özgün metnin sohbette görünür. Süre yalnız Claude Code'dadır, Antigravity'de yoktur.
+While the timer is on, the question comes in a panel that counts down. Pressing a key, clicking "Stop the countdown" or typing in the prompt box stops the count, and it waits for your answer. The timer never runs for work that may delete, write to a database, touch a live system, push, pay or send mail, or that lacks an amount of money. The reviewer and a word list decide what is risky; both can be wrong, so keep the timer off when you work on live systems. The list knows English and Turkish; for a prompt in any other language the timer never runs. When the time runs out, Claude is told that you did not approve the suggestion, and your own text shows in the chat. The timer exists only in Claude Code, not in Antigravity.
 
-Çeviri açıkken giden İngilizce metin sohbette görünür, aslı hemen üstünde yazar. Claude aslını da okur: ikisi ayrışırsa aslına uyar ve senin dilinde cevap verir. Kod, dosya yolu, sayı ve tırnak içi çevrilmez; biri kaybolursa veya çeviri 10 saniyede yetişmezse mesaj yazıldığı gibi gider. Kontrol edilmeyen mesajlar, 2000 karakterden uzun metinler ve `!!` ile bitenler de çevrilmez. Her çeviri kotandan biraz harcar. 20 gerçek Türkçe mesajla yaptığımız küçük denemede çeviri Claude'un anlamasını iyileştirmedi; daha iyi sonuç için değil, İngilizce çalışmak istiyorsan aç.
+With translation on, the chat shows the English text that was sent, with the original right above it. Claude reads the original too: where the two differ it follows the original, and it answers in your language. Code, file paths, numbers and quoted text are not translated; if one gets lost, or the translation takes longer than 10 seconds, your prompt goes out as written. Prompts that are not checked, texts over 2000 characters and prompts ending in `!!` are not translated either. Each translation uses a little of your quota. In our small trial with 20 real Turkish prompts, translating did not make Claude understand them better: turn it on because you want to work in English, not for better results.
 
-Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırken yazılanlar. 10 saniyede yanıt gelmezse prompt olduğu gibi gider.
+Not checked: `/` commands, prompts with images, and what you type while Claude is working. If no answer comes within 10 seconds, the prompt goes out as it is.
 
-## Bilmen gerekenler
+## Good to know
 
-- Bilgi akışı Claude Code içindir; Antigravity'de bilginin nereye gittiği aşağıda yazar.
-- Kontrolü Sonnet yapar, oturumundaki Claude hesabıyla. Her kontrol kotandan biraz harcar.
-- Denetçiye giden bilgi: promptun, sohbetin ilk isteği ve son mesajları, kural dosyaların, dalın adı ve değişen dosyaların adları. Başka dosyaların içi okunmaz, başka bir servise bir şey gönderilmez.
-- Etki puanı bir tahmindir, ölçüm değildir.
+- This section is about Claude Code; where your data goes in Antigravity is described below.
+- Sonnet does the checking, with the Claude account of your session. Each check uses a little of your quota.
+- What the reviewer gets: your prompt, the first request and the latest messages of the conversation, your rules files, the branch name and the names of changed files. The contents of other files are not read, and nothing is sent to any other service.
+- The impact score is an estimate, not a measurement.
 
-### Kural dosyaları
+### Rules files
 
-Denetçi projenin kökünde bulduğu şu dosyaları birlikte okur: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (Antigravity'de ayrıca `GEMINI.md`). Tek başına satırdaki `@docs/kural.md` gibi proje içi bağlantılar bir seviye açılır. `CLAUDE.local.md` kişisel olabileceği için okunmaz.
+The reviewer reads these files together when they are in the project root: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (in Antigravity also `GEMINI.md`). Links to files inside the project that stand alone on a line, such as `@docs/rules.md`, are followed one level deep. `CLAUDE.local.md` is not read, since it may be personal.
 
-Toplam sınır 16.000 karakterdir; aşılırsa önce kısa dosyalar tam alınır, uzunların ortası çıkarılır. Kaçmaması gereken kuralları (ör. "test ortamı yok, siparişler gerçek tahsilat üretir") kısa bir `.prompt-kontrol.md` dosyasına yaz.
+The total limit is 16,000 characters; above it, short files are taken whole first and the middle of long ones is cut out. Put rules that must not be missed (such as "there is no test environment, orders charge real money") in a short `.prompt-kontrol.md`.
 
-## Geliştirme
+## Development
 
 ```bash
 claude plugin test ./claude-code
@@ -76,73 +80,75 @@ claude plugin validate ./claude-code
 claude --plugin-dir ./claude-code
 ```
 
-Yeni sürüm yayınlarken `claude-code/.claude-plugin/plugin.json` ve `.antigravity-plugin/plugin.json` içindeki `version` değerini birlikte artır. Sürüm aynı kalırsa Claude Code kullanıcıları değişikliği almaz.
+To try the other language, start it with `LANG=tr_TR.UTF-8` or `LANG=en_US.UTF-8`. The texts are in `claude-code/hooks/messages.ts` (Claude Code) and `scripts/lib/messages.mjs` (Antigravity); a test fails when one language lacks a text.
 
-Denetçinin talimatı üç yerdedir: `claude-code/hooks/reviewer.ts` (Claude Code), `scripts/lib/rules.mjs` ve `agents/prompt-kontrol-reviewer.md` (Antigravity). Ortak kuralı üçünde birlikte değiştir.
+When you release a version, raise `version` in `claude-code/.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` together. If it stays the same, Claude Code users do not get the change.
 
-Kaldırmak için: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
+The reviewer's instructions are in three places: `claude-code/hooks/reviewer.ts` (Claude Code), `scripts/lib/rules.mjs` and `agents/prompt-kontrol-reviewer.md` (Antigravity). Change a shared rule in all three. Change this page and `README.tr.md` together as well.
+
+To uninstall: `claude plugin uninstall prompt-kontrol@prompt-kontrol-yerel`
 
 ## Antigravity
 
-Aynı repo yerel ve uzak Antigravity ortamları için de doğrudan eklenti olarak kurulabilir (`.antigravity-plugin/plugin.json` + `hooks.json`). Ek API anahtarı veya `npm install` gerektirmez; mevcut aboneliğinle çalışır.
+The same repository can be installed directly as a plugin in local and remote Antigravity environments (`.antigravity-plugin/plugin.json` + `hooks.json`). It needs no extra API key and no `npm install`; it works with the subscription you have.
 
-### Kurulum
+### Install
 
 ```bash
 agy plugin validate --strict .
 agy plugin install .
 ```
 
-GitHub üzerinden kurmak için:
+To install from GitHub:
 
 ```bash
 agy plugin install https://github.com/salihgencer/prompt-kontrol
 ```
 
-Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; eski kurulumun üzerine yazar. Yeni komutların tanınması için Antigravity'yi yeniden başlat.
+It does not update by itself. To update, run the same command again; it replaces the old install. Restart Antigravity so that it picks up new commands.
 
-### Nasıl çalışır?
+### How it works
 
-`PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez:
+For each new message you write, the `PreInvocation` hook collects the context (`transcript`, [rules files](#rules-files), `git status`) and tries the installed CLIs in order (20 seconds in total). Turns that the agent starts itself when a background task ends, `/` commands, and messages with an image or a document are not checked:
 
-1. **`claude`** — `claude -p --model sonnet` (hook, MCP ve araçlar kapalı, düşük efor)
-2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)
+1. **`claude`** — `claude -p --model sonnet` (hooks, MCP and tools off, low effort)
+2. **`agy`** — `agy -p --model gemini-4-neon-high` (Gemini Neon High from your Antigravity subscription)
 3. **`codex`** — `codex exec --ephemeral --skip-git-repo-check -s read-only -`
-4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
+4. **When none is installed (such as Remote sessions):** the plugin's read-only `prompt-kontrol-reviewer` subagent (`model: flash`).
 
-Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesini kullanır. `agy` denediğimiz makinede 40 saniyeden uzun sürdüğü için bu süreye sığmadı. `claude` kurulu değilse ve "Prompt kontrol edilemedi" görüyorsan, `codex` kuruluysa `PROMPT_KONTROL_PROVIDER=codex` ayarla. Hiçbiri yetişmezse prompt olduğu gibi gider; nedeni `/prompt-kontrol durum` gösterir.
+About the time: when another CLI is installed too, `claude` uses at most 13 seconds of the total. On the machine we tried, `agy` took over 40 seconds and did not fit. If `claude` is not installed and you see "The prompt could not be checked", set `PROMPT_KONTROL_PROVIDER=codex` if you have `codex`. If none makes it in time, the prompt goes out as it is; `/prompt-kontrol status` shows why.
 
-- **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
-- **Açık karar varsa (varsayılan):** Ajandan işe başlamadan önce sana sorması istenir: puan, açık noktalar ve öneri görünür; öneriyi mi kendi promptunu mu uygulayacağını sen seçersin. Soruyu ajan sorar; Claude Code'daki pencere gibi kesin bir engel değildir.
-- **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. Silme, veritabanına yazma, canlı ortam, push, ödeme veya mail içerebilecek açık kararlar bu modda da sorulur; riski denetçi değerlendirir. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
-- **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir.
-- **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir.
-- **Dil:** `/prompt-kontrol dil en` (`tr`, `oto`) soru, puan ve raporun dilini seçer; seçmezsen sistem diline bakılır. Komutların İngilizcesi de çalışır: `status`, `on`, `off`, `auto`, `history`, `language`, `report`, `learn`, `clear`.
+- **Everything is clear:** only `Quality X · Impact Y` shows in the chat, and the main model gets no extra load.
+- **A decision is open (default):** the agent is told to ask you before it starts: you see the score, the open points and the suggestion, and choose whether it applies the suggestion or your own prompt. The agent does the asking, so this is not a hard stop like the dialog in Claude Code.
+- **Auto-apply (optional):** `/prompt-kontrol auto on` turns it on, `/prompt-kontrol auto off` turns it off, and your choice is kept. While it is on, suggestions are applied without asking and show as a short card in the chat. Open decisions that may delete, write to a database, touch a live system, push, pay or send mail are still asked; the reviewer judges the risk. When an assumption in `[square brackets]` contradicts the code, the agent goes by what is in the repository and tells you briefly.
+- **Long texts (over 2000 characters, or pasted content):** no suggestion is offered, so that no detail is lost; with auto-apply on, your original prompt is used and the open points go to the agent as guidance.
+- **Where your data goes:** your prompt, the first request and the latest messages of the conversation, the project rules, `git status` and hints from your history go to the provider of the CLI that is tried, in the order above (Anthropic, Google, OpenAI). To stay with one provider, set `PROMPT_KONTROL_PROVIDER`.
+- **Shortcuts:** a prompt ending in `!!` goes unchecked; `/prompt-kontrol` (`status`, `on`, `off`, `auto`, `history`, `language`) manages all sessions.
+- **Language:** `/prompt-kontrol language tr` (`en`, `auto`) picks the language of the question, the score and the report; without a choice, the system's language counts. The Turkish words work too: `durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`, `rapor`, `ogren`, `temizle`.
 
-### Yerel SQLite geçmişi ve gelişim takibi
+### Local SQLite history
 
-Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22.13+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
+Every check (`!!` included) is stored only on your computer, in `~/.gemini/config/prompt-kontrol/history.sqlite`, with no dependencies (Node 22.13+ `node:sqlite`, file mode `0600`); nothing is written to your project. When the turn ends, a light `Stop` hook adds your choice and a short summary of the agent's answer to the same record.
 
-Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `ghp_…`, özel anahtarlar) `[gizlendi]` (İngilizcede `[hidden]`) olur. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
+Before anything is stored, recognized passwords and keys (`password: …`, `API_KEY=…`, `ghp_…`, private keys) become `[hidden]`. A password written as plain prose is not recognized. This masking is for the history only: it does not change what the reviewer gets, and does not touch old records.
 
-- `/prompt-kontrol kayit kapat` (`kayit aç`): Yeni kayıt tutmayı durdurur; kontrol çalışmaya devam eder.
-- `/prompt-kontrol rapor [gün]`: Toplam kontrol, kalite/etki ortalaması ve dönem trendi, en sık açık kalan noktalar, proje özeti ve son kayıtlar (senin saat diliminle).
-- `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar.
-- `/prompt-kontrol temizle <gün|hepsi>`: Belirli günden eski veya tüm yerel geçmişi siler; silinen metin veritabanı dosyasından da çıkarılır.
+- `/prompt-kontrol history off` (`history on`): stops storing new records; the check goes on.
+- `/prompt-kontrol report [days]`: number of checks, average quality and impact with the trend, what was most often left open, a summary by project, and the latest records (in your own time zone).
+- `/prompt-kontrol learn` (`learn list` / `learn clear`): stores questions that keep coming back and prompts you often send with `!!` in the `learnings` table; in later turns the reviewer gets them as a short `<history_hints>` block and adapts to your project and habits.
+- `/prompt-kontrol clear <days|all>`: deletes the history older than that many days, or all of it; deleted text is removed from the database file too.
 
-### İsteğe bağlı ortam değişkenleri
+### Optional environment variables
 
-- `PROMPT_KONTROL_MODE`: Modu sabitler (`ask` veya `auto`) ve `/prompt-kontrol oto` seçiminin önüne geçer.
-- `PROMPT_KONTROL_LANG`: Dili sabitler (`tr` veya `en`) ve `/prompt-kontrol dil` seçiminin önüne geçer.
-- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
-- `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `sonnet` modelini değiştir (ör. `claude-opus-5-6`).
-- `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
-- `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.
-- `PROMPT_KONTROL_TIMEOUT_MS`: Denetçinin toplam süresi, milisaniye (varsayılan `20000`). Hook 25 saniyede kesildiği için 22000'in üstüne çıkarma.
-- `PROMPT_KONTROL_STATE_DIR`: Durum ve `history.sqlite` dizinini özelleştir (varsayılan `~/.gemini/config/prompt-kontrol`).
+- `PROMPT_KONTROL_MODE`: fixes the mode (`ask` or `auto`), before the choice made with `/prompt-kontrol auto`.
+- `PROMPT_KONTROL_LANG`: fixes the language (`tr` or `en`), before the choice made with `/prompt-kontrol language`.
+- `PROMPT_KONTROL_PROVIDER`: uses one provider only (`claude`, `agy`, `codex`).
+- `PROMPT_KONTROL_CLAUDE_MODEL`: replaces the default `sonnet` model (such as `claude-opus-5-6`).
+- `PROMPT_KONTROL_AGY_MODEL`: replaces the default `gemini-4-neon-high` model.
+- `PROMPT_KONTROL_CODEX_MODEL`: sets the model of the `codex` fallback.
+- `PROMPT_KONTROL_TIMEOUT_MS`: the reviewer's total time in milliseconds (default `20000`). Do not go above 22000, since the hook is cut off at 25 seconds.
+- `PROMPT_KONTROL_STATE_DIR`: the folder of the settings and `history.sqlite` (default `~/.gemini/config/prompt-kontrol`).
 
-### Antigravity testleri
+### Antigravity tests
 
 ```bash
 node --no-warnings --test tests-antigravity/*.test.mjs
