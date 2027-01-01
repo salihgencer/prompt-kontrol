@@ -286,6 +286,23 @@ describe('reviewWithProviders', () => {
     }
   })
 
+  test('PROMPT_KONTROL_PROVIDER tanınmazsa hiçbir sağlayıcıya bir şey gitmez', async () => {
+    const dir = makeFakeBinDir(
+      Object.fromEntries(PROVIDER_ORDER.map(name => [name, `require('node:fs').writeFileSync(__dirname + '/cagrildi', '')`])),
+    )
+    try {
+      for (const name of ['cluade', 'claude,codex']) {
+        const res = await reviewWithProviders({ context: '', prompt: 'test', env: { PATH: dir, PROMPT_KONTROL_PROVIDER: name } })
+        assert.equal(res.status, 'unknown_provider')
+        assert.deepEqual(res.tried, [])
+        assert.ok(res.errors[0].includes(name))
+      }
+      assert.equal(fs.existsSync(path.join(dir, 'cagrildi')), false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('SIGTERM yakalayan takılı CLI SIGKILL ile gerçekten sonlandırılır', async () => {
     const pidFile = path.join(os.tmpdir(), `pk-sigkill-${Date.now()}.pid`)
     const dir = makeFakeBinDir({

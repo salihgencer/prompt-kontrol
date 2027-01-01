@@ -141,7 +141,7 @@ Before anything is stored, recognized passwords and keys (`password: …`, `API_
 
 - `PROMPT_KONTROL_MODE`: fixes the mode (`ask` or `auto`), before the choice made with `/prompt-kontrol auto`.
 - `PROMPT_KONTROL_LANG`: fixes the language (`tr` or `en`), before the choice made with `/prompt-kontrol language`.
-- `PROMPT_KONTROL_PROVIDER`: uses one provider only (`claude`, `agy`, `codex`).
+- `PROMPT_KONTROL_PROVIDER`: uses one provider only (`claude`, `agy`, `codex`). With any other name nothing is sent to a provider, and a notice in the chat says so.
 - `PROMPT_KONTROL_CLAUDE_MODEL`: replaces the default `sonnet` model (such as `claude-opus-5-6`).
 - `PROMPT_KONTROL_AGY_MODEL`: replaces the default `gemini-4-neon-high` model.
 - `PROMPT_KONTROL_CODEX_MODEL`: sets the model of the `codex` fallback.

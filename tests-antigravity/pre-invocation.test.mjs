@@ -140,6 +140,23 @@ describe('handlePreInvocation', () => {
     assert.equal(marks(await messageOf({}, `hatayı düzelt ${attack} !!`)), 1)
   })
 
+  test('sağlayıcı adı yanlış yazılırsa sebebi sohbette ve durumda görünür', async () => {
+    const sandbox = makeSandbox()
+    try {
+      const env = { PATH: '', PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_PROVIDER: ' Cluade ' }
+      const res = await handlePreInvocation(basePayload(sandbox), env)
+      assert.equal(res.injectSteps.length, 1)
+      assert.equal(
+        res.injectSteps[0].systemMessage.metadata.user_markdown,
+        'Kontrol edilmedi: PROMPT_KONTROL_PROVIDER "cluade" tanınmıyor (claude, agy veya codex olmalı)',
+      )
+      const status = execFileSync(process.execPath, ['--no-warnings', TOGGLE_SCRIPT, 'durum'], { env, encoding: 'utf8' })
+      assert.match(status, /PROMPT_KONTROL_PROVIDER: cluade/)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+    }
+  })
+
   test('sonda !! varsa CLI çağrılmaz, ajana işareti yok sayması bildirilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.exit(99)` })

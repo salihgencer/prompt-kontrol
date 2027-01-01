@@ -141,7 +141,7 @@ Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=�
 
 - `PROMPT_KONTROL_MODE`: Modu sabitler (`ask` veya `auto`) ve `/prompt-kontrol oto` seçiminin önüne geçer.
 - `PROMPT_KONTROL_LANG`: Dili sabitler (`tr` veya `en`) ve `/prompt-kontrol dil` seçiminin önüne geçer.
-- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
+- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`). Başka bir ad yazılırsa hiçbir sağlayıcıya bir şey gönderilmez, sohbetteki bildirim bunu söyler.
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `sonnet` modelini değiştir (ör. `claude-opus-5-6`).
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
 - `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.

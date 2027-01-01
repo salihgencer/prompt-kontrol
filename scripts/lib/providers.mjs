@@ -262,8 +262,11 @@ export async function reviewWithProviders({
         : DEFAULT_TIMEOUT_MS
 
   const pinned = env?.PROMPT_KONTROL_PROVIDER?.trim().toLowerCase()
-  const candidates =
-    pinned && PROVIDER_ORDER.includes(pinned) ? [pinned] : [...PROVIDER_ORDER]
+  // Someone who names a provider wants no other one to get their text.
+  if (pinned && !PROVIDER_ORDER.includes(pinned)) {
+    return { status: 'unknown_provider', name: pinned, tried: [], errors: [`PROMPT_KONTROL_PROVIDER: ${pinned}`] }
+  }
+  const candidates = pinned ? [pinned] : [...PROVIDER_ORDER]
 
   const available = candidates
     .map(name => ({ name, executable: findExecutable(name, env) }))

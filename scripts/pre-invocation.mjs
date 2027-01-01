@@ -283,7 +283,7 @@ export async function handlePreInvocation(payload, env = process.env) {
     return hiddenInstruction(buildSubagentFallbackInstruction(m, context, text, isLong(text)))
   }
 
-  if (result.status === 'failed') {
+  if (result.status === 'failed' || result.status === 'unknown_provider') {
     writeLastError(result.errors, env)
     const reviewId = await recordReview(
       {
@@ -302,7 +302,7 @@ export async function handlePreInvocation(payload, env = process.env) {
       lastReviewStatus: 'failed',
       lastReviewHash: hashText(text),
     })
-    return userBadge(m.checkFailed)
+    return userBadge(result.status === 'failed' ? m.checkFailed : m.unknownProvider(result.name.slice(0, 40)))
   }
 
   try {
