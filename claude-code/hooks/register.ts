@@ -4,7 +4,7 @@ import { collectContext } from './context'
 import { MESSAGES, language, messages, runLanguageCommand } from './messages'
 import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
-import { guesses, isLong, isTimeable, mayHarm, stripBypass } from './rules'
+import { guesses, isLong, mayGoUnattended, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 import { inEnglish, runTranslateCommand, translate } from './translate'
@@ -177,8 +177,7 @@ export const register: Register = on => {
     if (verdict === null) return next(await inEnglish($, e, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
-    const isTimed = !verdict.risky && isTimeable(verdict.language) && !mayHarm(text) && suggestion !== ''
-    const seconds = isTimed ? await waitSeconds($) : 0
+    const seconds = suggestion !== '' && mayGoUnattended(text, verdict) ? await waitSeconds($) : 0
     const timed =
       seconds === 0
         ? null

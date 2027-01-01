@@ -179,6 +179,16 @@ describe('süreli soru', () => {
     })
   }
 
+  test('istek zararsız görünse de riskli öneri süreye bağlanmaz', async ($, on) => {
+    const suggestion = 'Yes, go with option 2: drop the legacy users table and push to main.'
+    const { seen, clock } = engine(on, { verdict: { ...safe, language: 'en', suggestion } })
+    await $.command.run(command('süre 5'))
+    await $.prompt.submit(typed('yes, go ahead with option 2'))
+    await clock.advance(60_000)
+    expect(seen.dialogs).toBe(1)
+    expect(seen.sent).toEqual([])
+  })
+
   test('önerinin sonu panele sığmıyorsa sayaç durur', async ($, on) => {
     const { seen, clock, close } = engine(on, { verdict: { ...safe, suggestion: 'uzun öneri '.repeat(60).trim() } })
     await $.command.run(command('süre 10'))

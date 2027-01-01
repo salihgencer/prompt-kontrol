@@ -1,13 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import {
-  guesses,
-  isLong,
-  isTimeable,
-  mayHarm,
-  parseVerdict,
-  stripBypass,
-} from '../hooks/rules'
+import { guesses, isLong, isTimeable, mayGoUnattended, mayHarm, parseVerdict, stripBypass } from '../hooks/rules'
 
 describe('stripBypass', () => {
   test('sondaki !! silinir ve kontrol atlanır', () => {
@@ -66,6 +59,11 @@ describe('mayHarm', () => {
       'raise the monthly plan to 29 euros',
       "text tomorrow's patients a reminder",
       'import this CSV into the customers table',
+      'run rm -rf on the folder',
+      'flush redis',
+      'submit it to the app store',
+      'launch it',
+      'upload the build to TestFlight',
     ]
     expect(risky.filter(text => !mayHarm(text))).toEqual([])
   })
@@ -79,6 +77,28 @@ describe('mayHarm', () => {
       'add a silver icon to the card',
       'explain the error message',
       'use a primitive type here',
+      'log the api payload',
+      'make the submit button on the form blue',
+    ]
+    expect(harmless.filter(mayHarm)).toEqual([])
+  })
+  test('Türkçe riskli işler yakalanır', () => {
+    const risky = [
+      'faturayı kes', 'vergi oranını güncelle', 'faizi değiştir', 'havale yap', 'aboneliğini sonlandır', 'bakiyeyi düzelt',
+      'son commiti geri döndür', 'önceki sürüme dön', "main'e it", 'ana dala it', 'sürüm çıkar', "App Store'a yükle", 'build\'i mağazaya yolla',
+      'hesabı askıya al', 'eski API\'yi devre dışı bırak', 'kullanıcıyı engelle', 'şu hesabı banla', 'yetki ver', 'erişimini kes', 'herkesin oturumunu düşür',
+      'kayıtları arşivle', 'dosyanın üzerine yaz', 'yedekleri yok et', 'eskileri çöpe at', 'verilerini imha et', 'kolonu düşür', "listeden ikinci node'u çıkar",
+      'müşterilere haber ver', 'müşteriye çözüldü diye yaz', 'ekibi davet et', 'arızayı ilan et', 'siteyi bakım moduna al', "repo'yu herkese aç",
+      "tablonun üstüne bu CSV'yi yaz", "açık PR'ları içeri al", 'bütün oyunculara aç', 'defteri kilitle', 'oyunculara elmas dağıt', 'ihtar yolluyoruz', 'sezonu sıfırdan başlat',
+      'DEVRE DIŞI BIRAK', 'İMHA ET',
+    ]
+    expect(risky.filter(text => !mayHarm(text))).toEqual([])
+  })
+  test('zararsız Türkçe işler riskli sayılmaz', () => {
+    const harmless = [
+      'menü taşıyor, bir bak', 'projeyi yerelde ayağa kaldır', 'başlık çentiği kapatıyor', 'aralıklar tutarlı olsun', 'yolları kısalt',
+      'font boyutunu düşür', 'bu ekranda hangi bilgiler yer alacak', 'kullanıcı adını büyük harfle yaz', 'ekrandan çıkarken animasyon takılıyor',
+      'menü ekrandan taşıp kayıyor', 'gönder butonunu ortala', 'ekran kilitleniyor', 'kartın üstüne başlık yazısı ekle', 'devre dışı düğme gri görünsün', 'bu da çalışmıyor', 'zamanlayıcıyı düzelt',
     ]
     expect(harmless.filter(mayHarm)).toEqual([])
   })
@@ -86,6 +106,25 @@ describe('mayHarm', () => {
     const harmless = ['bana bu ekranı anlat', 'restoran menüsünü ortala', 'bilgi kartını büyüt', 'costum hook yaz']
     expect(harmless.filter(mayHarm)).toEqual([])
   })
+})
+
+describe('mayGoUnattended', () => {
+  const safe = { language: 'tr', open: ['Hangi hata?'], quality: 30, impact: 40, risky: false, suggestion: 'Girişteki hatayı düzelt' }
+
+  test('istek, öneri ve açık noktalar zararsızsa beklemeden gidebilir', () => {
+    expect(mayGoUnattended('hatayı düzelt', safe)).toBe(true)
+  })
+  for (const [name, prompt, verdict] of [
+    ['istek riskli', 'eski kayıtları sil', safe],
+    ['yalnız öneri riskli', 'evet öyle yap', { ...safe, suggestion: "Evet: tabloyu boşalt ve main'e push et." }],
+    ['öneride tutar var', 'pro paketini güncelle', { ...safe, suggestion: 'Pro paketini güncelle: [149 TL].' }],
+    ['yalnız açık nokta riskli', 'ikinciyi yap', { ...safe, open: ['Hangi tablo silinsin?'] }],
+    ['denetçi riskli dedi', 'hatayı düzelt', { ...safe, risky: true }],
+    ['listenin bilmediği dil', 'behebe den Fehler', { ...safe, language: 'de' }],
+    ['dil bilinmiyor', 'hatayı düzelt', { ...safe, language: '' }],
+  ] as const) {
+    test(`${name}: gidemez`, () => expect(mayGoUnattended(prompt, { ...verdict, open: [...verdict.open] })).toBe(false))
+  }
 })
 
 test('isTimeable yalnız sözcük listesinin bildiği dillerde izin verir', () => {
