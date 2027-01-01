@@ -32,7 +32,7 @@ const TR = {
 
   translating: 'İngilizceye çevriliyor…',
   translateFailed: 'Çevrilemedi, yazıldığı gibi gitti',
-  translated: (original: string) => `Claude'a İngilizcesi gitti. Aslı:\n${original}`,
+  translated: (original: string) => `Claude'a İngilizcesi gitti. Aslı: ${original}`,
 
   commandDescription: 'Göndermeden önceki prompt kontrolünü açar veya kapatır',
   commandHint: '[süre 30|çeviri aç|dil en]',
@@ -82,7 +82,7 @@ const EN: Messages = {
 
   translating: 'Translating into English…',
   translateFailed: 'Could not be translated, sent as written',
-  translated: original => `Claude got this in English. The original:\n${original}`,
+  translated: original => `Claude got this in English. The original: ${original}`,
 
   commandDescription: 'Turns the check before a prompt is sent on or off',
   commandHint: '[timer 30|translate on|language tr]',
