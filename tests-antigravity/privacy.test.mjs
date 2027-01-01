@@ -43,6 +43,23 @@ describe('maskSecrets', () => {
       ['postgres://admin:Kedi123@db/x', 'Kedi123'],
       [`token ghp_${fake}`, fake],
       [`anahtar sk-ant-${fake}`, fake],
+      // Parçalı yazıldı: bütün hali gerçek anahtar sanılıp push'u durdurur.
+      [`ödeme ${'sk_' + 'live_'}${fake}`, fake],
+      [`${'rk_' + 'test_'}${fake} ile dene`, fake],
+      [`${'whsec_'}${fake}`, fake],
+      [`${'npm_'}${fake}`, fake],
+      [`${'pypi-'}${fake}`, fake],
+      [`${'hf_'}${fake}`, fake],
+      [`${'SG.'}${fake}.${fake}`, fake],
+      ['DB_PASS=Kedi123', 'Kedi123'],
+      ['db-pass: Kedi123', 'Kedi123'],
+      ['PASS=Kedi123 npm start', 'Kedi123'],
+      ['SSH_PASSPHRASE=Kedi123', 'Kedi123'],
+      ['Authorization: Basic YWRhOktlZGkxMjM=', 'YWRhOktlZGkxMjM='],
+      ['"authorization": "Token abc123def"', 'abc123def'],
+      ['şifre: mavi kedi 42', 'kedi 42'],
+      ['Wifi parolası: mavi, kedi 42', '42'],
+      ['password: blue cat and dog\nsonra testleri çalıştır', 'cat and dog'],
       ['-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----', 'MIIabc'],
     ]) {
       const out = maskSecrets(text)
@@ -51,12 +68,27 @@ describe('maskSecrets', () => {
     }
   })
 
+  test('parola satırın veya cümlenin sonuna kadar gizlenir, sonrası kalır', () => {
+    assert.equal(maskSecrets('şifre: mavi kedi 42. Sonra giriş yap'), 'şifre: [gizlendi]. Sonra giriş yap')
+    assert.equal(maskSecrets('password: blue cat\ntestleri çalıştır'), 'password: [gizlendi]\ntestleri çalıştır')
+    assert.equal(maskSecrets('şifre: "mavi kedi" ile gir'), 'şifre: [gizlendi] ile gir')
+    assert.equal(maskSecrets('DB_PASSWORD=Kedi123! ile bağlan'), 'DB_PASSWORD=[gizlendi] ile bağlan')
+    assert.equal(maskSecrets('{"password": "x1", "user": "ada"}'), '{"password": [gizlendi], "user": "ada"}')
+    assert.equal(maskSecrets('token: abc123 ile çağır'), 'token: [gizlendi] ile çağır')
+  })
+
   test('sıradan metne dokunmaz', () => {
     for (const text of [
       'şifre doğruyken giriş olmuyor, düzelt',
       'token yenileme akışını incele',
       'https://example.com:8080/a@b sayfası',
       'src/auth/password.ts dosyasını aç',
+      'bypass: true ve compass=kuzey kalsın',
+      'pass: 12, fail: 0',
+      'basic authentication ekle, token başlığını oku',
+      'npm_config_cache yolunu değiştir',
+      'sk_live_ ile başlayan anahtarları ara',
+      'Authorization: başlığı eksik',
     ]) {
       assert.equal(maskSecrets(text), text)
     }
@@ -76,7 +108,8 @@ describe('yerel kayıt', () => {
         },
         env,
       )
-      assert.equal((await getReport({ days: 1 }, env)).recent[0].prompt, 'şifre: [gizlendi] ile bağlan')
+      // "ile bağlan" da parolanın parçası olabilirdi.
+      assert.equal((await getReport({ days: 1 }, env)).recent[0].prompt, 'şifre: [gizlendi]')
       assert.equal(everythingIn(dir).includes('Kedi123!'), false)
       assert.equal(everythingIn(path.join(dir, 'artifacts')).includes('bağlan'), false)
     }))

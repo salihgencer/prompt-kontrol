@@ -130,7 +130,7 @@ About the time: when another CLI is installed too, `claude` uses at most 13 seco
 
 Every check (`!!` included) is stored only on your computer, in `~/.gemini/config/prompt-kontrol/history.sqlite`, with no dependencies (Node 22.13+ `node:sqlite`, file mode `0600`); nothing is written to your project. When the turn ends, a light `Stop` hook adds your choice and a short summary of the agent's answer to the same record.
 
-Before anything is stored, recognized passwords and keys (`password: …`, `API_KEY=…`, `ghp_…`, private keys) become `[hidden]`. A password written as plain prose is not recognized. This masking is for the history only: it does not change what the reviewer gets, and does not touch old records.
+Before anything is stored, recognized passwords and keys (`password: …`, `API_KEY=…`, `DB_PASS=…`, `ghp_…`, `npm_…`, an `Authorization` header, private keys) become `[hidden]`. After `password:` everything up to the end of the sentence goes, unless the password is in quotes. A password written as plain prose is not recognized. This masking is for the history only: it does not change what the reviewer gets, and does not touch old records.
 
 - `/prompt-kontrol history off` (`history on`): stops storing new records; the check goes on. An error is still noted in `last-error.log`, then without any text.
 - `/prompt-kontrol report [days]`: number of checks, average quality and impact with the trend, what was most often left open, a summary by project, and the latest records (in your own time zone).
