@@ -1,6 +1,6 @@
 {
   "name": "prompt-kontrol",
-  "version": "0.9.0",
-  "description": "Yazdığın promptu göndermeden önce sohbet bağlamıyla kontrol eder, puanlar ve açık karar kaldıysa daha iyi bir hali önerir.",
+  "version": "0.9.1",
+  "description": "Checks your prompt against the conversation before it is sent, scores it, and suggests a better version when a decision is still open. English and Turkish.",
   "types": "./types/index.d.ts"
 }

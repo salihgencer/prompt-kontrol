@@ -116,6 +116,18 @@ describe('Antigravity plugin manifest & components', () => {
     }
   })
 
+  test('iki README aynı bölümleri ve aynı komut bloklarını içerir', () => {
+    const shape = rel => {
+      const body = readText(rel)
+      return {
+        levels: [...body.matchAll(/^#+(?= )/gm)].map(match => match[0]),
+        blocks: [...body.matchAll(/```[\s\S]*?```/g)].map(match => match[0]),
+        variables: [...new Set(body.match(/PROMPT_KONTROL_[A-Z_]+/g))].sort(),
+      }
+    }
+    assert.deepEqual(shape('README.md'), shape('README.tr.md'))
+  })
+
   test('iki eklentinin sürümü aynıdır', () => {
     const version = rel => JSON.parse(readText(rel)).version
     assert.equal(version('claude-code/.claude-plugin/plugin.json'), version('.antigravity-plugin/plugin.json'))
