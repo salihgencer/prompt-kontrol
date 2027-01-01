@@ -112,8 +112,10 @@ describe('handlePreInvocation', () => {
         basePayload(sandbox, { lastUserInput: 'hatayı düzelt !!' }),
         { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir },
       )
-      assert.equal(res.injectSteps?.length, 1)
-      const msg = res.injectSteps[0].systemMessage.systemMessage
+      // Doğal bir "çok acil!!" da atlar; kişi bunu görsün.
+      assert.equal(res.injectSteps?.length, 2)
+      assert.equal(res.injectSteps[0].systemMessage.metadata.user_markdown, 'Sondaki !! nedeniyle kontrol edilmedi')
+      const msg = res.injectSteps[1].systemMessage.systemMessage
       assert.match(msg, /!!/)
       assert.match(msg, /hatayı düzelt/)
     } finally {
@@ -321,11 +323,37 @@ describe('handlePreInvocation', () => {
         JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\nbunu düzelt\n</USER_REQUEST>', media }),
       )
     try {
-      for (const text of ['/var/folders/ab/T/clipboard.png', '/var/folders/ab/T/clipboard.png bunu düzelt', "şuna bak '/Users/ada/Ekran Resmi.JPG'"]) {
+      const shot = path.join(sandbox.base, 'clipboard.png')
+      const spaced = path.join(sandbox.base, 'Ekran Resmi 1.JPG')
+      for (const file of [shot, spaced]) fs.writeFileSync(file, '')
+      const isSkipped = async text => {
+        const { injectSteps } = await run(text)
+        assert.deepEqual(injectSteps.map(s => s.systemMessage), [
+          { systemMessage: '', metadata: { user_markdown: 'Ek olduğu için kontrol edilmedi' } },
+        ], text)
+      }
+      for (const text of [shot, `${shot} bunu düzelt`, `şuna bak '${spaced}'`, `${spaced} bunu düzelt`, `${spaced.replaceAll(' ', '\\ ')} bunu düzelt`]) {
+        await isSkipped(text)
+      }
+
+      // Yol ile görsel adı ayrı şeyler, ya da dosya yok: metin kontrol edilir.
+      for (const text of ['/var/data içindeki satırları sil ve canlıdaki logo.png yerine yenisini koy', '/assets/logo.png dosyasını footera ekle', `${sandbox.base} altındaki yok.png`]) {
+        assert.match((await run(text)).injectSteps[0].systemMessage.systemMessage, /Hangi hata/, text)
+      }
+
+      write([{ mime_type: 'image/png', uri: 'x' }])
+      await isSkipped('bunu düzelt')
+
+      // Ajanın kendi başlattığı turda bildirim yinelenmez.
+      const step = (type, extra) => JSON.stringify({ step_index: 1, type, status: 'DONE', ...extra })
+      const said = text => step('USER_INPUT', { content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>` })
+      for (const text of [shot, `${shot} bunu düzelt`]) {
+        fs.writeFileSync(basePayload(sandbox).transcriptPath, said(text))
+        await isSkipped(text)
+        fs.writeFileSync(basePayload(sandbox).transcriptPath, [said(text), step('PLANNER_RESPONSE', { content: 'Tamam.' })].join('\n'))
         assert.deepEqual(await run(text), {}, text)
       }
-      write([{ mime_type: 'image/png', uri: 'x' }])
-      assert.deepEqual(await run('bunu düzelt'), {})
+      fs.rmSync(basePayload(sandbox).transcriptPath)
 
       // Sesle yazdırılan mesajın metni vardır.
       write([{ mime_type: 'audio/wav', uri: 'x' }])

@@ -5,6 +5,8 @@ export type Language = 'tr' | 'en'
 const TR = {
   checking: 'Prompt kontrol ediliyor…',
   checkFailed: 'Prompt kontrol edilemedi, olduğu gibi gitti',
+  skippedMark: 'Sondaki !! nedeniyle kontrol edilmedi',
+  skippedAttachment: 'Ek olduğu için kontrol edilmedi',
   score: (quality: number, impact: number) => `Kalite ${quality} · Etki ${impact}`,
   estimate: '(tahmin)',
   stillOpen: 'Açık kalan',
@@ -56,6 +58,8 @@ export type Messages = typeof TR
 const EN: Messages = {
   checking: 'Checking the prompt…',
   checkFailed: 'The prompt could not be checked and was sent as it is',
+  skippedMark: 'Not checked, because it ends in !!',
+  skippedAttachment: 'Not checked, because it has an attachment',
   score: (quality, impact) => `Quality ${quality} · Impact ${impact}`,
   estimate: '(estimate)',
   stillOpen: 'Still open',

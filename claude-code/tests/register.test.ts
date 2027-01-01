@@ -424,6 +424,20 @@ describe('kontrol edilmeyenler', () => {
     skipped($ as never, engine(on), { ...typed(VAGUE), attachments: [{ type: 'image' }] }, VAGUE))
   test('!! ile biten prompt, işaret silinerek', async ($, on) =>
     skipped($ as never, engine(on), typed(`${VAGUE} !!`), VAGUE))
+
+  for (const [name, input, toast] of [
+    ['!!', typed('çok acil, düzelt!!'), 'Sondaki !! nedeniyle kontrol edilmedi'],
+    ['görsel', { ...typed(VAGUE), attachments: [{ type: 'image' }] }, 'Ek olduğu için kontrol edilmedi'],
+  ] as const) {
+    test(`${name}: atlandığı söylenir, kontrol kapalıyken söylenmez`, async ($, on) => {
+      const seen = engine(on)
+      await $.prompt.submit(input as never)
+      expect(seen.toasts).toEqual([toast])
+      await $.command.run(command('kapat'))
+      await $.prompt.submit(input as never)
+      expect(seen.toasts).toEqual([toast])
+    })
+  }
 })
 
 describe('arıza', () => {

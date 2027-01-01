@@ -46,7 +46,7 @@ Claude Code üçüncü taraf kaynakları kendiliğinden güncellemez. Açmak iç
 - **Öneriyi satıra al:** metin satıra gelir, düzeltip gönderirsin. Yeniden kontrol edilmez; yerine başka bir şey yazarsan, riskli bir iş eklersen veya `/clear` ile baştan başlarsan edilir.
 - **Öneriyi gönder** / **Benimkini gönder:** beklemeden gider.
 - **Esc:** hiçbir şey gitmez, metnin satırda kalır.
-- Sona `!!` koy: o prompt kontrolsüz gider.
+- Sona `!!` koy: o prompt kontrolsüz gider, kısa bir bildirim bunu söyler.
 - `/prompt-kontrol aç`, `kapat`: kontrolü bütün oturumlar için açar veya kapatır; yalnız `/prompt-kontrol` yazarsan tersine çevirir. `durum` bütün ayarları gösterir.
 - `/prompt-kontrol süre 30`: 30 saniye cevap vermezsen öneri kendiliğinden gönderilir (5-600 saniye). `süre kapat` kapatır, `süre` şu anki ayarı gösterir. Başta kapalıdır.
 - `/prompt-kontrol çeviri aç`: mesajların Claude'a İngilizce gider (`çeviri kapat` kapatır). Başta kapalıdır.
@@ -57,7 +57,7 @@ Süre açıkken soru, geri sayan bir panelde gelir. Bir tuşa basarsan, "Sayacı
 
 Çeviri açıkken giden İngilizce metin sohbette görünür, aslı hemen üstünde yazar. Claude aslını da okur: ikisi ayrışırsa aslına uyar ve senin dilinde cevap verir. Kod, dosya yolu, sayı ve tırnak içi çevrilmez; biri kaybolursa veya çeviri 10 saniyede yetişmezse mesaj yazıldığı gibi gider. Kontrol edilmeyen mesajlar, 2000 karakterden uzun metinler ve `!!` ile bitenler de çevrilmez. Her çeviri kotandan biraz harcar. 20 gerçek Türkçe mesajla yaptığımız küçük denemede çeviri Claude'un anlamasını iyileştirmedi; daha iyi sonuç için değil, İngilizce çalışmak istiyorsan aç.
 
-Kontrol edilmeyenler: `/` komutları, görselli promptlar ve Claude çalışırken yazılanlar. 10 saniyede yanıt gelmezse prompt olduğu gibi gider.
+Kontrol edilmeyenler: `/` komutları, görsel gibi bir eki olan promptlar (kısa bir bildirim bunu söyler) ve Claude çalışırken yazılanlar. 10 saniyede yanıt gelmezse prompt olduğu gibi gider.
 
 ## Bilmen gerekenler
 
@@ -109,7 +109,7 @@ Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; es
 
 ### Nasıl çalışır?
 
-`PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez:
+`PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez; sonuncusunu kısa bir bildirim söyler:
 
 1. **`claude`** — `claude -p --model sonnet` (hook, MCP ve araçlar kapalı, düşük efor)
 2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)
@@ -123,7 +123,7 @@ Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesi
 - **Otomatik uygulama (isteğe bağlı):** `/prompt-kontrol oto aç` ile açılır, `/prompt-kontrol oto kapat` ile kapanır; seçimin kalıcıdır. Açıkken öneri sorulmadan uygulanır, sohbette kısa bir kart olarak görünür. Silme, veritabanına yazma, canlı ortam, push, ödeme veya mail içerebilecek açık kararlar bu modda da sorulur. Claude Code'daki süre gibi, riski denetçi ve bir sözcük listesi değerlendirir; ikisi de yanılabilir. Türkçe ve İngilizce dışındaki mesajlar hep sorulur. Hiçbir CLI kurulu değilse de hep sorulur, çünkü eklenti alt-ajanın cevabını denetleyemez. `[köşeli parantez]` içindeki varsayımlar kod tabanıyla çelişirse ajan repodaki gerçeği esas alır ve kısaca bildirir.
 - **Uzun metinler (`>2000` karakter veya yapıştırılmış içerik):** Detay kaybı olmaması için öneri sunulmaz; otomatik uygulama açıksa özgün prompt gider, açık noktalar ajana rehber olarak verilir. Metinde riskli bir iş geçiyorsa önce sorulur.
 - **Bilgi nereye gider:** Prompt, sohbetin ilk isteği ve son mesajları, proje kuralları, `git status` ve geçmiş ipuçları yukarıdaki sırayla denenen CLI'ın sağlayıcısına (Anthropic, Google, OpenAI) gönderilir. Tek sağlayıcıda kalmak için `PROMPT_KONTROL_PROVIDER` ayarla.
-- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir. Tanınmayan bir sözcük yalnız kullanımı gösterir, hiçbir ayarı değiştirmez.
+- **Kısayollar:** Sona `!!` koyunca kontrolsüz gider, kısa bir bildirim bunu söyler; `/prompt-kontrol` (`durum`, `aç`, `kapat`, `oto`, `kayit`, `dil`) ile tüm oturumlar için yönetilir. Tanınmayan bir sözcük yalnız kullanımı gösterir, hiçbir ayarı değiştirmez.
 - **Dil:** `/prompt-kontrol dil en` (`tr`, `oto`) soru, puan ve raporun dilini seçer; seçmezsen sistem diline bakılır. Komutların İngilizcesi de çalışır: `status`, `on`, `off`, `auto`, `history`, `language`, `report`, `learn`, `clear`.
 
 ### Yerel SQLite geçmişi ve gelişim takibi

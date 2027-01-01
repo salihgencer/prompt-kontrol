@@ -43,6 +43,15 @@ async function runSwitchCommand($: EngineInterface, args: string): Promise<strin
   return wanted ? m.turnedOff : m.turnedOn
 }
 
+/** Says why a prompt went unchecked, which the person may not have meant. */
+async function tellSkipped($: EngineInterface, reason: 'skippedMark' | 'skippedAttachment'): Promise<void> {
+  try {
+    if (!(await isOff($))) $.ui.toast((await messages($))[reason])
+  } catch {
+    // The prompt goes out all the same.
+  }
+}
+
 /** Null when there is nothing to ask: switched off, clear, or failed. */
 async function check($: EngineInterface, m: Messages, text: string): Promise<Verdict | null> {
   let verdict: Verdict | null
@@ -182,12 +191,18 @@ export const register: Register = on => {
     returned = null
 
     const own = edited === null ? e : withNote(e, e.text, edited)
+    if (e.turnId !== undefined) return next(own)
     // The reviewer does not see images, so "fix this" would always look vague.
-    const isChecked = e.turnId === undefined && (e.attachments ?? []).length === 0
-    if (!isChecked) return next(own)
+    if ((e.attachments ?? []).length > 0) {
+      await tellSkipped($, 'skippedAttachment')
+      return next(own)
+    }
 
     const { text, bypass } = stripBypass(e.text)
-    if (bypass) return next({ ...own, text })
+    if (bypass) {
+      await tellSkipped($, 'skippedMark')
+      return next({ ...own, text })
+    }
     if (wasReturned || (edited !== null && isEditOf(edited, text))) return next(await inEnglish($, own))
 
     // Beside the check, since most prompts are clear and then go at once.
