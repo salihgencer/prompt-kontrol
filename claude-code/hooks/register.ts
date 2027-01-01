@@ -5,6 +5,7 @@ import { review, withLimit } from './reviewer'
 import { guesses, isLong, isTimeable, mayHarm, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { ADD_DETAIL, askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
+import { inEnglish, runTranslateCommand, translate } from './translate'
 
 const SEND_SUGGESTION = 'Öneriyi gönder'
 const EDIT_SUGGESTION = 'Öneriyi satıra al'
@@ -126,14 +127,16 @@ export const register: Register = on => {
     await $.command.register({
       name: 'prompt-kontrol',
       description: 'Göndermeden önceki prompt kontrolünü açar veya kapatır',
-      argumentHint: '[süre 30|kapat]',
+      argumentHint: '[süre 30|çeviri aç]',
     })
 
     return next(e)
   })
 
   on('command.run', { command: 'prompt-kontrol' }, async ($, e) => {
-    if (e.args.trim() !== '') return { text: await runWaitCommand($, e.args) }
+    if (e.args.trim() !== '') {
+      return { text: (await runTranslateCommand($, e.args)) ?? (await runWaitCommand($, e.args)) }
+    }
 
     const isOff = (await $.store.get('off')) === true
     await $.store.set('off', !isOff)
@@ -155,11 +158,13 @@ export const register: Register = on => {
 
     const { text, bypass } = stripBypass(e.text)
     if (bypass) return next({ ...e, text })
-    if (edited !== null) return next(withNote(e, e.text, edited))
-    if (wasReturned) return next(e)
+    if (edited !== null) return next(await inEnglish($, withNote(e, e.text, edited)))
+    if (wasReturned) return next(await inEnglish($, e))
 
+    // Beside the check, since most prompts are clear and then go at once.
+    const mine = translate($, e.text)
     const verdict = await check($, text)
-    if (verdict === null) return next(e)
+    if (verdict === null) return next(await inEnglish($, e, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
     const isTimed = !verdict.risky && isTimeable(verdict.language) && !mayHarm(text) && suggestion !== ''
@@ -180,7 +185,7 @@ export const register: Register = on => {
           )
     if (timed?.kind === 'time-up') {
       $.ui.log(`${seconds} saniye cevap gelmediği için öneri gönderildi. Senin yazdığın: ${e.text}`)
-      return next({ ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE] })
+      return next(await inEnglish($, { ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE] }))
     }
 
     const isAsked = timed !== null && !(timed.kind === 'picked' && timed.label === ADD_DETAIL)
@@ -190,8 +195,8 @@ export const register: Register = on => {
         ? timed.label
         : null
 
-    if (answer === SEND_MINE) return next(e)
-    if (answer === SEND_SUGGESTION) return next(withNote(e, suggestion, suggestion))
+    if (answer === SEND_MINE) return next(await inEnglish($, e, mine))
+    if (answer === SEND_SUGGESTION) return next(await inEnglish($, withNote(e, suggestion, suggestion)))
     if (answer === EDIT_SUGGESTION) {
       $.clock.after(0, async () => {
         if (await putInBox($, e.text, suggestion)) editing = suggestion
@@ -208,6 +213,6 @@ export const register: Register = on => {
       return { drop: 'Gönderilmedi, metnin satıra dönüyor.' }
     }
 
-    return next({ ...e, text: `${text}\n\n${answer}` })
+    return next(await inEnglish($, { ...e, text: `${text}\n\n${answer}` }))
   })
 }
