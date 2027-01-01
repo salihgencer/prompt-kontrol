@@ -1,7 +1,7 @@
 {
   "name": "prompt-kontrol",
   "displayName": "Prompt Kontrol",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Yazdığın promptu göndermeden önce sohbet ve proje bağlamıyla kontrol eder, puanlar ve açık karar kaldıysa daha iyi bir hali önerir.",
   "author": {
     "name": "Salih"

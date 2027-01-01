@@ -12,7 +12,7 @@ export const ADD_DETAIL = 'Ayrıntı ekle'
 
 const MIN_SECONDS = 5
 const MAX_SECONDS = 600
-const USAGE = `Kullanım: /prompt-kontrol (aç/kapat) · /prompt-kontrol süre 30 (${MIN_SECONDS}-${MAX_SECONDS} saniye) · /prompt-kontrol süre kapat`
+const USAGE = `Kullanım: /prompt-kontrol (aç/kapat) · /prompt-kontrol süre 30 (${MIN_SECONDS}-${MAX_SECONDS} saniye) · /prompt-kontrol süre kapat · /prompt-kontrol çeviri aç (veya kapat)`
 
 const question = atom({ plugin: 'prompt-kontrol', key: 'question' } as const, null, { shape: 'question-1' })
 
