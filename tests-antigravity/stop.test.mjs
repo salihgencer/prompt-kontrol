@@ -13,8 +13,9 @@ import { handleStop } from '../scripts/stop.mjs'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STOP_SCRIPT = path.join(ROOT, 'scripts', 'stop.mjs')
 
-const CLEAR = { open: [], quality: 88, impact: 91, risky: false, suggestion: '' }
+const CLEAR = { language: 'tr', open: [], quality: 88, impact: 91, risky: false, suggestion: '' }
 const OPEN = {
+  language: 'tr',
   open: ['Hangi hata?'],
   quality: 35,
   impact: 45,

@@ -12,8 +12,9 @@ import {
   reviewWithProviders,
 } from '../scripts/lib/providers.mjs'
 
-const CLEAR = { open: [], quality: 92, impact: 88, risky: false, suggestion: '' }
+const CLEAR = { language: 'tr', open: [], quality: 92, impact: 88, risky: false, suggestion: '' }
 const OPEN = {
+  language: 'tr',
   open: ['Hangi hata?'],
   quality: 35,
   impact: 45,

@@ -71,6 +71,19 @@ describe('Antigravity plugin manifest & components', () => {
     }
   })
 
+  test('risk listesi ve dil alanı iki üründe de aynıdır', () => {
+    const listsOf = rel => readText(rel).match(/^const HARM_\w+ = new RegExp\([\s\S]*?\n\)$/gm)
+    const lists = listsOf('scripts/lib/risk.mjs')
+    assert.equal(lists?.length, 2)
+    assert.deepEqual(listsOf('claude-code/hooks/rules.ts'), lists)
+
+    for (const rel of ['scripts/lib/rules.mjs', 'claude-code/hooks/reviewer.ts', 'agents/prompt-kontrol-reviewer.md']) {
+      const body = readText(rel).replaceAll('`', '')
+      assert.ok(body.includes('{"language":"xx","open":['), rel)
+      assert.ok(body.includes('language = ISO 639-1 code of the language the prompt is written in.'), rel)
+    }
+  })
+
   test('para değeri uydurmama kuralı denetçi talimatının üç kopyasında da aynıdır', () => {
     const ruleOf = rel => /^- Never make up a price, .*$/m.exec(readText(rel).replaceAll('`', ''))?.[0]
     const first = ruleOf('scripts/lib/rules.mjs')

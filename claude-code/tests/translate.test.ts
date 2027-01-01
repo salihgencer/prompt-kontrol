@@ -169,6 +169,9 @@ describe('çeviri', () => {
     expect(seen.sent).toEqual([SUGGESTION_EN])
     expect(seen.notes[0]?.[0]?.includes('did not answer')).toBe(true)
     expect(seen.notes[0]?.[1]?.endsWith(SUGGESTION)).toBe(true)
+    // Öneriyi kimse onaylamadı: çeviri notu onu kişinin gördüğü metin diye sunmaz, kişinin sözü de gider.
+    expect(seen.notes[0]?.some(one => one.includes('what the user saw'))).toBe(false)
+    expect(seen.notes[0]?.[0]?.includes(MINE)).toBe(true)
   })
 
   test('Esc ile dönen metin yeniden gönderilince çevrilir', async ($, on) => {

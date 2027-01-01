@@ -4,7 +4,7 @@ import { collectContext } from './context'
 import { MESSAGES, language, messages, runLanguageCommand } from './messages'
 import type { Messages } from './messages'
 import { review, withLimit } from './reviewer'
-import { guesses, isLong, isTimeable, mayHarm, stripBypass } from './rules'
+import { guesses, isLong, mayGoUnattended, stripBypass } from './rules'
 import type { Verdict } from './rules'
 import { askTimed, registerTimed, runWaitCommand, waitSeconds } from './timed'
 import { inEnglish, runTranslateCommand, translate } from './translate'
@@ -14,8 +14,8 @@ const GUESS_NOTE =
   'Text in [square brackets] in this prompt was guessed by a prompt checker; the user saw it and left it in. Treat it as an assumption: if the project contradicts it, go by what you find and tell the user.'
 
 /** In its place when the time ran out: nobody saw the guesses, let alone agreed. */
-const TIME_UP_NOTE =
-  'A prompt checker rewrote this prompt and sent it because the user did not answer in time. The user has not confirmed it: treat text in [square brackets] as a guess, go by what you find in the project, and take nothing here as approval for a step that cannot be undone.'
+const TIME_UP_NOTE = (written: string) =>
+  `A prompt checker rewrote this prompt and sent it because the user did not answer in time. The user has not confirmed it: treat text in [square brackets] as a guess, go by what you find in the project, and take nothing here as approval for a step that cannot be undone. The user's own words are below; where the two differ, they count.\n\nWritten by the user:\n${written}`
 
 const TIME_LIMIT_MS = 10_000
 const BOX_TRIES = 20
@@ -177,8 +177,7 @@ export const register: Register = on => {
     if (verdict === null) return next(await inEnglish($, e, mine))
 
     const suggestion = isLong(text) ? '' : verdict.suggestion
-    const isTimed = !verdict.risky && isTimeable(verdict.language) && !mayHarm(text) && suggestion !== ''
-    const seconds = isTimed ? await waitSeconds($) : 0
+    const seconds = suggestion !== '' && mayGoUnattended(text, verdict) ? await waitSeconds($) : 0
     const timed =
       seconds === 0
         ? null
@@ -193,10 +192,11 @@ export const register: Register = on => {
               options: [...optionsFor(m, suggestion), m.addDetail],
             },
             seconds,
-          )
+            // Another plugin may refuse the pane, which rejects: the dialog asks then.
+          ).catch(() => null)
     if (timed?.kind === 'time-up') {
       $.ui.log(m.timeUp(seconds, e.text))
-      return next(await inEnglish($, { ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE] }))
+      return next(await inEnglish($, { ...e, text: suggestion, context: [...(e.context ?? []), TIME_UP_NOTE(e.text)] }))
     }
 
     const isAsked = timed !== null && !(timed.kind === 'picked' && timed.label === m.addDetail)

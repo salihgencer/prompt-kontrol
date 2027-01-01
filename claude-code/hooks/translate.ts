@@ -23,7 +23,7 @@ const SCHEMA = {
 
 /** Read by Claude beside the translation, which may have lost a shade of meaning. */
 const ORIGINAL_NOTE = (original: string) =>
-  `A prompt checker translated this prompt into English. The original below is what the user saw: follow it wherever the two differ, and reply in its language. The language of code, interface text, comments, docs and commit messages follows the project and the original, not this translation.\n\nOriginal:\n${original}`
+  `A prompt checker translated this prompt into English. The original below is the text it was made from: follow it wherever the two differ, and reply in its language. The language of code, interface text, comments, docs and commit messages follows the project and the original, not this translation.\n\nOriginal:\n${original}`
 
 type Translation = { kind: 'english'; text: string } | { kind: 'same' } | { kind: 'failed' }
 
