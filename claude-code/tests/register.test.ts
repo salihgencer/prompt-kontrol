@@ -457,6 +457,31 @@ describe('seçenekler', () => {
     })
   }
 
+  /** As the terminal hands over a long paste; the id differs at every Enter. */
+  const pasted = (id: string, body = 'satır 1\nsatır 2') => `<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`
+  const withPastes = (id: string) => `şunu düzelt \n\n${pasted(id)}\n\n (bak) \n\n${pasted(id, 'b')}\n`
+
+  test('Esc: satırda katlanmış duran yapıştırma ikinci kez eklenmez, yeniden sorulmaz', async ($, on) => {
+    const seen = engine(on, { answer: null })
+    await $.prompt.submit(typed(withPastes('7474')))
+    const folded = 'şunu düzelt [Pasted text #1 +11 lines] (bak) [Pasted text #2]'
+    seen.box = folded
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe(folded)
+
+    await $.prompt.submit(typed(withPastes('b377')))
+    expect(seen.sent).toEqual([withPastes('b377')])
+    expect(seen.checked.length).toBe(1)
+  })
+
+  test('Esc: satırda başka bir yapıştırma varsa metin kaybolmaz', async ($, on) => {
+    const seen = engine(on, { answer: null })
+    await $.prompt.submit(typed(withPastes('7474')))
+    seen.box = 'başka iş [Pasted text #3 +4 lines]'
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe(`başka iş [Pasted text #3 +4 lines]\n${withPastes('7474')}`)
+  })
+
   test('uzun yapıştırmada öneri sunulmaz', async ($, on) => {
     const seen = engine(on, { answer: 'Benimkini gönder' })
     const long = `bunu düzelt ${'x'.repeat(3000)}`
