@@ -191,6 +191,17 @@ describe('readProjectRules', () => {
     assert.equal(out.includes('localhost'), false)
   })
 
+  test('bağlantıyla ulaşılan ana kural dosyasının kendi bağlantıları da okunur', async () => {
+    const out = await rulesOf({
+      'GEMINI.md': '@AGENTS.md',
+      'AGENTS.md': 'ana\n@GEMINI.md\n@docs/a.md',
+      'docs/a.md': 'ek kural\n@b.md',
+      'docs/b.md': 'ikinci seviye',
+    })
+    assert.equal(out.split('ek kural').length, 2)
+    assert.equal(out.includes('ikinci seviye'), false)
+  })
+
   test('kişisel dosya, bağlantı verilse veya başka adla gösterilse de okunmaz', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-local-'))
     try {
@@ -257,6 +268,24 @@ describe('collectContext', () => {
       ])
       assert.equal(/\[\s*prompt-kontrol\s*\]/i.test(out), false)
       assert.ok(out.includes('Run ./setup.sh') && out.includes('<projects> ve <div> kalır'))
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('git durumu okunurken .git/index dosyasına yazılmaz', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-git-'))
+    const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+    try {
+      git('init', '-q', '-b', 'deneme')
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+      git('add', 'a.txt')
+      // Aynı içerik, başka tarih: git status bunu görünce index'i tazelemek ister.
+      fs.utimesSync(path.join(dir, 'a.txt'), new Date(0), new Date(0))
+      const index = path.join(dir, '.git', 'index')
+      const before = fs.readFileSync(index)
+      assert.match(await readGitStatus(dir), /deneme[\s\S]*A {2}a\.txt/)
+      assert.ok(before.equals(fs.readFileSync(index)))
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

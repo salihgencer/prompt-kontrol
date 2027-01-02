@@ -269,7 +269,7 @@ async function placeOf(root, name) {
 export async function readProjectRules(root) {
   if (!root) return ''
   const found = []
-  const add = async (name, isImported) => {
+  const add = async name => {
     if (found.some(file => file.name === name)) return
     let text = ''
     try {
@@ -280,9 +280,10 @@ export async function readProjectRules(root) {
     // CLAUDE.md is often a link to AGENTS.md.
     if (text === '' || found.some(file => file.text === text)) return
     found.push({ name, text })
-    if (!isImported) for (const file of importsOf(name, text)) await add(file, true)
+    // One level deep, also for a root file that another one named first.
+    if (RULE_FILES.includes(name)) for (const file of importsOf(name, text)) await add(file)
   }
-  for (const name of RULE_FILES) await add(name, false)
+  for (const name of RULE_FILES) await add(name)
 
   return packRules(found)
 }
@@ -292,7 +293,8 @@ export async function readGitStatus(root) {
   return new Promise(resolve => {
     execFile(
       'git',
-      ['-C', root, 'status', '--short', '--branch'],
+      // Without the lock on the index that another git command may need now.
+      ['--no-optional-locks', '-C', root, 'status', '--short', '--branch'],
       { timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 },
       (error, stdout) => {
         if (error) return resolve('')

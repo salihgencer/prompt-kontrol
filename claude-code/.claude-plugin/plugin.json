@@ -1,6 +1,6 @@
 {
   "name": "prompt-kontrol",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Checks your prompt against the conversation before it is sent, scores it, and suggests a better version when a decision is still open. English and Turkish.",
   "license": "MIT",
   "types": "./types/index.d.ts"

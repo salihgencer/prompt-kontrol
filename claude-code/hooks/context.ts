@@ -131,7 +131,7 @@ async function placeOf($: EngineInterface, root: string, name: string): Promise<
 
 async function readRules($: EngineInterface, root: string): Promise<string> {
   const found: RuleFile[] = []
-  const add = async (name: string, isImported: boolean) => {
+  const add = async (name: string) => {
     if (found.some(file => file.name === name)) return
     let text = ''
     try {
@@ -142,9 +142,10 @@ async function readRules($: EngineInterface, root: string): Promise<string> {
     // CLAUDE.md is often a link to AGENTS.md.
     if (text === '' || found.some(file => file.text === text)) return
     found.push({ name, text })
-    if (!isImported) for (const file of importsOf(name, text)) await add(file, true)
+    // One level deep, also for a root file that another one named first.
+    if (RULE_FILES.includes(name)) for (const file of importsOf(name, text)) await add(file)
   }
-  for (const name of RULE_FILES) await add(name, false)
+  for (const name of RULE_FILES) await add(name)
 
   return packRules(found)
 }
@@ -152,7 +153,8 @@ async function readRules($: EngineInterface, root: string): Promise<string> {
 async function readGit($: EngineInterface, root: string): Promise<string> {
   try {
     const { exitCode, stdout } = await $.process.run(
-      ['git', '-C', root, 'status', '--short', '--branch'],
+      // Without the lock on the index that another git command may need now.
+      ['git', '--no-optional-locks', '-C', root, 'status', '--short', '--branch'],
       { timeoutMs: 2_000 },
     )
 

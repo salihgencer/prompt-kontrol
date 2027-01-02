@@ -110,6 +110,22 @@ async function ask(
   }
 }
 
+/** A paste as the hook gets it; its id is new at every Enter. */
+const PASTE = /<pasted_content( id="[^"]*")?>[\s\S]*?<\/pasted_content\1>/g
+
+function withoutPasteIds(text: string): string {
+  return text.replace(PASTE, (paste, id?: string) => (id === undefined ? paste : paste.replaceAll(id, '')))
+}
+
+/** Whether the box holds the prompt: the terminal shows a long paste as `[Pasted text #1 +11 lines]`. */
+function isBackIn(box: string, prompt: string): boolean {
+  if (box.includes(prompt)) return true
+  const typed = prompt.replace(PASTE, '\0').split('\0')
+  const literal = typed.map(part => part.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+
+  return typed.length > 1 && new RegExp(literal.join('\\s*\\[Pasted text #\\d+[^\\]\\n]*\\]\\s*')).test(box)
+}
+
 /**
  * Leaves `wanted` in the box in place of the dropped prompt; resolves whether it
  * is there. The terminal puts a dropped prompt back once the hook has answered,
@@ -120,7 +136,7 @@ async function putInBox($: EngineInterface, prompt: string, wanted: string): Pro
   for (let tried = 1; tried <= BOX_TRIES; tried++) {
     await $.clock.sleep(BOX_WAIT_MS)
     const { text } = await $.prompt.read()
-    const isBack = text.includes(prompt)
+    const isBack = isBackIn(text, prompt)
     if (isBack && wanted === prompt) return true
     if (!isBack && tried < BACK_TRIES) continue
 
@@ -186,7 +202,7 @@ export const register: Register = on => {
     if (e.origin.kind !== 'composer' || e.command !== undefined) return next(e)
 
     const edited = editing
-    const wasReturned = returned === e.text
+    const wasReturned = returned === withoutPasteIds(e.text)
     editing = null
     returned = null
 
@@ -252,7 +268,7 @@ export const register: Register = on => {
       return { drop: m.droppedForSuggestion }
     }
     if (answer === null || answer === m.editMine) {
-      returned = e.text
+      returned = withoutPasteIds(e.text)
       $.clock.after(0, async () => {
         if (await putInBox($, e.text, e.text)) return
         $.ui.log(m.mineNotPlaced(e.text))

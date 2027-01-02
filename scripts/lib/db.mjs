@@ -86,7 +86,8 @@ function chmodPrivate(filePath) {
   }
 }
 
-async function withDb(env, fn, fallbackValue) {
+/** `failedValue` is for callers that must tell "could not" from "nothing there". */
+async function withDb(env, fn, fallbackValue, failedValue = fallbackValue) {
   const sqlite = await loadSqlite()
   if (!sqlite?.DatabaseSync) return fallbackValue
 
@@ -102,7 +103,7 @@ async function withDb(env, fn, fallbackValue) {
     chmodPrivate(`${file}-shm`)
     return fn(db)
   } catch {
-    return fallbackValue
+    return failedValue
   } finally {
     try {
       db?.close()
@@ -326,6 +327,7 @@ export async function listLearnings(scope, env = process.env) {
   )
 }
 
+/** How many were deleted; null when the database could not be changed. */
 export async function clearLearnings(scope, env = process.env) {
   return withDb(
     env,
@@ -337,6 +339,7 @@ export async function clearLearnings(scope, env = process.env) {
       return Number(info.changes ?? 0)
     },
     0,
+    null,
   )
 }
 
@@ -351,7 +354,8 @@ export async function listProjects(env = process.env) {
 
 /**
  * Deletes what was learned from records that are gone. `notesOf` gives every
- * note a remaining record could have taught.
+ * note a remaining record could have taught. Null when the database could not
+ * be changed.
  */
 export async function pruneLearnings(notesOf, env = process.env) {
   return withDb(
@@ -375,6 +379,7 @@ export async function pruneLearnings(notesOf, env = process.env) {
       return gone.length
     },
     0,
+    null,
   )
 }
 
@@ -398,6 +403,7 @@ function clearJsonl(cutoff, env) {
   }
 }
 
+/** How many were deleted; null when the database could not be changed. */
 export async function clearReviews({ olderThanDays } = {}, env = process.env) {
   if (olderThanDays !== undefined) {
     if (typeof olderThanDays !== 'number' || !Number.isFinite(olderThanDays) || olderThanDays <= 0) {
@@ -425,6 +431,7 @@ export async function clearReviews({ olderThanDays } = {}, env = process.env) {
       return Number(info.changes ?? 0)
     },
     0,
+    null,
   )
 }
 

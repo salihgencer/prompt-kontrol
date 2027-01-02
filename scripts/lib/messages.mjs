@@ -74,6 +74,7 @@ const TR = {
   clearedAll: (reviews, learnings) =>
     `Geçmiş temizlendi: ${reviews} kontrol kaydı ve ${learnings} öğrenilmiş kural silindi.`,
   clearedOld: (days, count) => `${days} günden eski ${count} kontrol kaydı silindi.`,
+  clearFailed: 'Silme tamamlanamadı, kayıtlar hâlâ duruyor olabilir. Veritabanını başka bir oturum kullanıyor olabilir; birkaç saniye sonra yeniden dene.',
   clearInvalid: 'Geçersiz parametre. Kullanım: `temizle <gün>` veya `temizle hepsi`.',
   reportUsage:
     'Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|proje] | temizle <gün|hepsi>]',
@@ -154,6 +155,7 @@ const EN = {
     'To prevent an accidental delete, say how much: `clear <days>` (such as `clear 30`) or `clear all`.',
   clearedAll: (reviews, learnings) => `History cleared: ${many(reviews, 'check')} and ${many(learnings, 'learned rule')} deleted.`,
   clearedOld: (days, count) => `${many(count, 'check')} older than ${many(days, 'day')} deleted.`,
+  clearFailed: 'Not everything could be deleted, so records may still be there. Another session may be using the database; try again in a few seconds.',
   clearInvalid: 'Not a valid value. Usage: `clear <days>` or `clear all`.',
   reportUsage:
     'Usage: node --no-warnings scripts/report.mjs [report [days] [--project <path>] | learn [list|clear|project] | clear <days|all>]',

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -209,6 +209,40 @@ describe('report.mjs (rapor, ogren, temizle)', () => {
       assert.ok(notes.includes('YENI_METIN') && notes.includes('YENI_SORU'), notes)
       assert.equal((await listLearnings('/work/b', env)).length, 1)
       assert.equal(fs.readFileSync(jsonl, 'utf8'), `${JSON.stringify(kept)}\n`)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('veritabanı meşgulken silme "silindi" demez, kilit kalkınca siler', async () => {
+    const { dir, env } = makeEnv()
+    const { DatabaseSync } = await import('node:sqlite')
+    const run = (language, ...args) =>
+      new Promise(resolve =>
+        execFile(
+          process.execPath,
+          ['--no-warnings', REPORT_SCRIPT, ...args],
+          { env: { ...env, PROMPT_KONTROL_LANG: language }, encoding: 'utf8' },
+          (error, stdout) => resolve({ language, code: error?.code ?? 0, stdout }),
+        ),
+      )
+    try {
+      await recordReview({ project: '/work/a', status: 'bypass', prompt: 'x', outcome: 'bypass' }, env)
+      await upsertLearning({ scope: '/work/a', kind: 'preference', note: 'kısa yaz' }, env)
+      const other = new DatabaseSync(path.join(dir, 'history.sqlite'))
+      other.exec('BEGIN IMMEDIATE')
+      try {
+        const runs = [run('tr', 'temizle', 'hepsi'), run('tr', 'temizle', '30'), run('tr', 'ogren', 'temizle'), run('en', 'clear', 'all'), run('en', 'clear', '30')]
+        for (const { language, code, stdout } of await Promise.all(runs)) {
+          assert.equal(stdout.trim(), MESSAGES[language].clearFailed)
+          assert.equal(code, 1)
+        }
+      } finally {
+        other.exec('ROLLBACK')
+        other.close()
+      }
+      assert.equal((await listLearnings(undefined, env)).length, 1)
+      assert.deepEqual(await run('tr', 'temizle', 'hepsi'), { language: 'tr', code: 0, stdout: `${MESSAGES.tr.clearedAll(1, 1)}\n` })
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

@@ -27,6 +27,8 @@ const ORIGINAL_NOTE = (original: string) =>
 
 type Translation = { kind: 'english'; text: string } | { kind: 'same' } | { kind: 'failed' }
 
+const NUMBER = /\d+(?:[.,:]\d+)*/g
+
 /** What a translation must carry over letter for letter. */
 const FIXED = [
   /```[\s\S]*?```/g,
@@ -35,13 +37,22 @@ const FIXED = [
   /"([^"\n]+)"|“([^”\n]+)”|«([^»\n]+)»|(?<![\p{L}\p{N}])['‘]([^'’\n]+)['’]/gu,
   // Paths and file names, without the suffix after an apostrophe: app.ts'i.
   /(?<![\p{L}\p{N}])(?:[\w@~.-]*\/)+[\w@.-]*\w|(?<![\p{L}\p{N}])[\w-]+(?:\.[\w-]+)*\.[a-z]{1,5}(?![\p{L}\p{N}])/gu,
+  // Flags and dotfiles: --force, -rf, .env.
+  /(?<![\p{L}\p{N}-])(?:--[A-Za-z][\w-]*|-[A-Za-z]{1,3}(?![\p{L}\p{N}-]))|(?<![\p{L}\p{N}.)\]/])\.[A-Za-z][\w.-]*\w/gu,
   // snake_case and camelCase names.
   /(?<![\p{L}\p{N}])[\p{L}$][\p{L}\p{N}$]*(?:_[\p{L}\p{N}$]+|\p{Ll}\p{Lu}[\p{L}\p{N}$]*)+/gu,
-  /\d+(?:[.,:]\d+)*/g,
+  NUMBER,
 ]
 
 export function fixedParts(text: string): string[] {
   return FIXED.flatMap(pattern => [...text.matchAll(pattern)].map(match => match.slice(1).find(Boolean) ?? match[0]))
+}
+
+/** Whether `part` is in `text`; a number only as a whole, since 8080 is not 80. */
+function carries(text: string, part: string): boolean {
+  const isNumber = part.replace(NUMBER, '') === ''
+
+  return isNumber ? [...text.matchAll(NUMBER)].some(([one]) => one === part) : text.includes(part)
 }
 
 /** Whether `english` can stand in for `original`: nothing fixed lost, no guess unmarked, not an answer in its place. */
@@ -50,7 +61,7 @@ export function isFaithful(original: string, english: string): boolean {
     english.length <= original.length * 3 + 100 &&
     english.length * 4 >= original.length &&
     guesses(english).length === guesses(original).length &&
-    fixedParts(original).every(part => english.includes(part))
+    fixedParts(original).every(part => carries(english, part))
   )
 }
 

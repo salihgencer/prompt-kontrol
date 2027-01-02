@@ -40,6 +40,7 @@ function engine(on: On, setup: Setup = {}) {
     fills: 0,
     logs: [] as string[],
     toasts: [] as string[],
+    commands: [] as string[],
   }
 
   on('prompt.submit', (_, e) => {
@@ -73,15 +74,18 @@ function engine(on: On, setup: Setup = {}) {
     if (text !== undefined) return { value: text }
     throw new Error('ENOENT')
   })
-  on('process.run', () => ({
-    value: {
-      exitCode: 0,
-      stdout: `## ${setup.branch ?? 'fix/apple-login'}`,
-      stderr: '',
-      isStdoutTruncated: false,
-      isStderrTruncated: false,
-    },
-  }))
+  on('process.run', (_, e) => {
+    seen.commands.push(e.argv.join(' '))
+    return {
+      value: {
+        exitCode: 0,
+        stdout: `## ${setup.branch ?? 'fix/apple-login'}`,
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
   on('model.complete', async (_, e, next) => {
     seen.checked.push(e.prompt)
     if (setup.hangs === 'model') {
@@ -159,6 +163,22 @@ describe('kontrol', () => {
     expect(sent.includes('KISA KURAL')).toBe(true)
     expect(sent.split('ORTADAKİ UYARI').length).toBe(2)
     expect(sent.includes('PROJE DIŞI')).toBe(false)
+  })
+
+  test('bağlantıyla ulaşılan ana kural dosyasının kendi bağlantıları da okunur', async ($, on) => {
+    const seen = engine(on, {
+      verdict: clear,
+      files: { 'CLAUDE.md': '@AGENTS.md', 'AGENTS.md': 'ANA\n@CLAUDE.md\n@docs/a.md', 'docs/a.md': 'EK KURAL\n@b.md', 'docs/b.md': 'İKİNCİ SEVİYE' },
+    })
+    await $.prompt.submit(typed(VAGUE))
+    expect(seen.checked[0]!.split('EK KURAL').length).toBe(2)
+    expect(seen.checked[0]!.includes('İKİNCİ SEVİYE')).toBe(false)
+  })
+
+  test('git durumu, çalışan başka git komutunu engelleyecek kilit almadan okunur', async ($, on) => {
+    const seen = engine(on, { verdict: clear })
+    await $.prompt.submit(typed(VAGUE))
+    expect(seen.commands).toEqual(['git --no-optional-locks -C /proje status --short --branch'])
   })
 
   test('kişisel dosya ve proje dışına giden bağlantı okunmaz', async ($, on) => {
@@ -456,6 +476,31 @@ describe('seçenekler', () => {
       expect(seen.sent).toEqual([])
     })
   }
+
+  /** As the terminal hands over a long paste; the id differs at every Enter. */
+  const pasted = (id: string, body = 'satır 1\nsatır 2') => `<pasted_content id="${id}">\n${body}\n</pasted_content id="${id}">`
+  const withPastes = (id: string) => `şunu düzelt \n\n${pasted(id)}\n\n (bak) \n\n${pasted(id, 'b')}\n`
+
+  test('Esc: satırda katlanmış duran yapıştırma ikinci kez eklenmez, yeniden sorulmaz', async ($, on) => {
+    const seen = engine(on, { answer: null })
+    await $.prompt.submit(typed(withPastes('7474')))
+    const folded = 'şunu düzelt [Pasted text #1 +11 lines] (bak) [Pasted text #2]'
+    seen.box = folded
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe(folded)
+
+    await $.prompt.submit(typed(withPastes('b377')))
+    expect(seen.sent).toEqual([withPastes('b377')])
+    expect(seen.checked.length).toBe(1)
+  })
+
+  test('Esc: satırda başka bir yapıştırma varsa metin kaybolmaz', async ($, on) => {
+    const seen = engine(on, { answer: null })
+    await $.prompt.submit(typed(withPastes('7474')))
+    seen.box = 'başka iş [Pasted text #3 +4 lines]'
+    await seen.clock.advance(5_000)
+    expect(seen.box).toBe(`başka iş [Pasted text #3 +4 lines]\n${withPastes('7474')}`)
+  })
 
   test('uzun yapıştırmada öneri sunulmaz', async ($, on) => {
     const seen = engine(on, { answer: 'Benimkini gönder' })

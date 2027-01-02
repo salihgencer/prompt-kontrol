@@ -37,7 +37,7 @@ export function stripBypass(text) {
 
 /** Every `[guess]` in the text; not links, `a[0]`, checkboxes or `[Image #1]`. */
 export function guesses(text) {
-  return text.match(/(?<![\w\])])\[(?!(?:Image|Pasted text)\b)[^\][\n]{3,}\](?!\()/g) ?? []
+  return text.match(/(?<![\w\])])\[(?!(?:Image|Pasted text)\b|[ xX]\])[^\][\n]+\](?!\()/g) ?? []
 }
 
 /** A suggestion for such a prompt would lose what was pasted into it. */
