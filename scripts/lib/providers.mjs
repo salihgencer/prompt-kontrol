@@ -190,16 +190,22 @@ function buildChildEnv(executable, env) {
   }
 }
 
+/** What ends this process while a reviewer runs, and must end the reviewer too. */
+const STOP_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP']
+
 function runCommand(executable, args, stdinText, timeoutMs, env) {
   return new Promise(resolve => {
     if (timeoutMs <= 0) return resolve({ ok: false, stdout: '', reason: 'timeout' })
 
     const target = resolveSpawnCommand(executable, args)
+    // The CLI may be a wrapper script: in a group of its own, what it starts can be stopped with it.
+    const hasGroup = process.platform !== 'win32'
     let child
     try {
       child = spawn(target.command, target.args, {
         shell: target.shell,
         cwd: os.tmpdir(),
+        detached: hasGroup,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: buildChildEnv(executable, env),
       })
@@ -214,9 +220,28 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
     let killTimer
     let reapTimer
 
+    const kill = signal => {
+      try {
+        if (hasGroup) process.kill(-child.pid, signal)
+        else child.kill(signal)
+      } catch {
+        // Gone already.
+      }
+    }
+    const stop = signal => {
+      kill('SIGKILL')
+      process.kill(process.pid, signal)
+    }
+    for (const signal of STOP_SIGNALS) process.once(signal, stop)
+
     const finish = result => {
       if (settled) return
       settled = true
+      for (const signal of STOP_SIGNALS) process.off(signal, stop)
+      if (timedOut) kill('SIGKILL')
+      // A program that left the group may still hold the pipes, which would keep the hook open.
+      for (const pipe of child.stdio ?? []) pipe?.destroy()
+      child.unref()
       clearTimeout(timer)
       if (killTimer) clearTimeout(killTimer)
       if (reapTimer) clearTimeout(reapTimer)
@@ -225,17 +250,9 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
 
     const timer = setTimeout(() => {
       timedOut = true
-      try {
-        child.kill('SIGTERM')
-      } catch {
-        return finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` })
-      }
+      kill('SIGTERM')
       killTimer = setTimeout(() => {
-        try {
-          child.kill('SIGKILL')
-        } catch {
-          return finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` })
-        }
+        kill('SIGKILL')
         reapTimer = setTimeout(() => finish({ ok: false, stdout: '', reason: `timeout (${timeoutMs}ms)` }), 100)
         reapTimer.unref?.()
       }, SIGKILL_GRACE_MS)

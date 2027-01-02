@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import {
   PROVIDER_ORDER,
@@ -14,6 +16,7 @@ import {
 } from '../scripts/lib/providers.mjs'
 import { agySays } from './fake-agy.mjs'
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CLEAR = { language: 'tr', open: [], quality: 92, impact: 88, risky: false, suggestion: '' }
 const OPEN = {
   language: 'tr',
@@ -354,6 +357,62 @@ describe('reviewWithProviders', () => {
       fs.rmSync(dir, { recursive: true, force: true })
       fs.rmSync(pidFile, { force: true })
     }
+  })
+
+  /** Runs the hook with an `agy` that is a wrapper: it starts the real program, which writes its PID and hangs. */
+  async function hookWithWrapper({ detached = false, signal } = {}) {
+    const pidFile = path.join(os.tmpdir(), `pk-sarmalayici-${randomUUID()}.pid`)
+    const program = `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 30000)`
+    const dir = makeFakeBinDir({
+      agy: `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(program)}], { stdio: 'inherit', detached: ${detached} })`,
+    })
+    const readPid = () => Number(fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8'))
+    const isAlive = pid => {
+      try {
+        return pid > 0 && process.kill(pid, 0)
+      } catch {
+        return false
+      }
+    }
+    try {
+      const start = Date.now()
+      const hook = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'scripts', 'pre-invocation.mjs')], {
+        env: { PATH: dir, PROMPT_KONTROL_STATE_DIR: dir, PROMPT_KONTROL_TIMEOUT_MS: '2000', PROMPT_KONTROL_PROVIDER: 'agy' },
+        stdio: ['pipe', 'ignore', 'ignore'],
+      })
+      const closed = new Promise(resolve => hook.on('close', (code, by) => resolve({ code, by })))
+      hook.stdin.end(JSON.stringify({ conversationId: 'c', artifactDirectoryPath: dir, cwd: dir, invocationNum: 0, lastUserInput: 'hatayı düzelt' }))
+      if (signal) {
+        while (!readPid() && Date.now() - start < 10_000) await new Promise(resolve => setTimeout(resolve, 20))
+        hook.kill(signal)
+      }
+      const end = await closed
+      const elapsed = Date.now() - start
+      // A killed program is gone a moment later, not at once.
+      for (let i = 0; i < 50 && !detached && isAlive(readPid()); i++) await new Promise(resolve => setTimeout(resolve, 20))
+      return { ...end, elapsed, hasRun: readPid() > 0, isLeft: isAlive(readPid()) }
+    } finally {
+      if (readPid() && isAlive(readPid())) process.kill(readPid(), 'SIGKILL')
+      fs.rmSync(dir, { recursive: true, force: true })
+      fs.rmSync(pidFile, { force: true })
+    }
+  }
+
+  test('sarmalayıcı betiğin başlattığı program da süre dolunca kapanır, hook bekletmez', async () => {
+    const { code, elapsed, hasRun, isLeft } = await hookWithWrapper()
+    assert.deepEqual({ code, hasRun, isLeft }, { code: 0, hasRun: true, isLeft: false })
+    assert.ok(elapsed < 15_000, `${elapsed} ms`)
+  })
+
+  test('kendi grubuna geçen program hook’u bekletmez', async () => {
+    const { code, elapsed, hasRun } = await hookWithWrapper({ detached: true })
+    assert.deepEqual({ code, hasRun }, { code: 0, hasRun: true })
+    assert.ok(elapsed < 15_000, `${elapsed} ms`)
+  })
+
+  test('hook durdurulursa denetçi de durur', async () => {
+    const { by, hasRun, isLeft } = await hookWithWrapper({ signal: 'SIGTERM' })
+    assert.deepEqual({ by, hasRun, isLeft }, { by: 'SIGTERM', hasRun: true, isLeft: false })
   })
 
   test('birincil CLI (claude) takılırsa kalan bütçe ile agy yedeğine geçilir', async () => {
