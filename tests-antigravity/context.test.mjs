@@ -191,6 +191,17 @@ describe('readProjectRules', () => {
     assert.equal(out.includes('localhost'), false)
   })
 
+  test('bağlantıyla ulaşılan ana kural dosyasının kendi bağlantıları da okunur', async () => {
+    const out = await rulesOf({
+      'GEMINI.md': '@AGENTS.md',
+      'AGENTS.md': 'ana\n@GEMINI.md\n@docs/a.md',
+      'docs/a.md': 'ek kural\n@b.md',
+      'docs/b.md': 'ikinci seviye',
+    })
+    assert.equal(out.split('ek kural').length, 2)
+    assert.equal(out.includes('ikinci seviye'), false)
+  })
+
   test('kişisel dosya, bağlantı verilse veya başka adla gösterilse de okunmaz', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-local-'))
     try {

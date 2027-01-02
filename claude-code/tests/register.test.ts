@@ -40,6 +40,7 @@ function engine(on: On, setup: Setup = {}) {
     fills: 0,
     logs: [] as string[],
     toasts: [] as string[],
+    commands: [] as string[],
   }
 
   on('prompt.submit', (_, e) => {
@@ -73,15 +74,18 @@ function engine(on: On, setup: Setup = {}) {
     if (text !== undefined) return { value: text }
     throw new Error('ENOENT')
   })
-  on('process.run', () => ({
-    value: {
-      exitCode: 0,
-      stdout: `## ${setup.branch ?? 'fix/apple-login'}`,
-      stderr: '',
-      isStdoutTruncated: false,
-      isStderrTruncated: false,
-    },
-  }))
+  on('process.run', (_, e) => {
+    seen.commands.push(e.argv.join(' '))
+    return {
+      value: {
+        exitCode: 0,
+        stdout: `## ${setup.branch ?? 'fix/apple-login'}`,
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
   on('model.complete', async (_, e, next) => {
     seen.checked.push(e.prompt)
     if (setup.hangs === 'model') {
@@ -159,6 +163,16 @@ describe('kontrol', () => {
     expect(sent.includes('KISA KURAL')).toBe(true)
     expect(sent.split('ORTADAKİ UYARI').length).toBe(2)
     expect(sent.includes('PROJE DIŞI')).toBe(false)
+  })
+
+  test('bağlantıyla ulaşılan ana kural dosyasının kendi bağlantıları da okunur', async ($, on) => {
+    const seen = engine(on, {
+      verdict: clear,
+      files: { 'CLAUDE.md': '@AGENTS.md', 'AGENTS.md': 'ANA\n@CLAUDE.md\n@docs/a.md', 'docs/a.md': 'EK KURAL\n@b.md', 'docs/b.md': 'İKİNCİ SEVİYE' },
+    })
+    await $.prompt.submit(typed(VAGUE))
+    expect(seen.checked[0]!.split('EK KURAL').length).toBe(2)
+    expect(seen.checked[0]!.includes('İKİNCİ SEVİYE')).toBe(false)
   })
 
   test('kişisel dosya ve proje dışına giden bağlantı okunmaz', async ($, on) => {
