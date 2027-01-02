@@ -19,7 +19,7 @@ Run `scripts/toggle.mjs` or `scripts/report.mjs` from the plugin root for what t
 - Language (`language [tr|en|auto]`, `dil [tr|en|oto]`): `node --no-warnings scripts/toggle.mjs language [tr|en|auto]`
 - Status, mode, CLI chain and number of records (`status`, `durum`): `node --no-warnings scripts/toggle.mjs status`
 - Report (`report [days] [--project <path>]`, `rapor [gün] [--proje <yol>]`): `node --no-warnings scripts/report.mjs report [days] [--project <path>]`
-- Learn repeated patterns (`learn [list|clear]`, `ogren [liste|temizle]`): `node --no-warnings scripts/report.mjs learn [list|clear|project|global]`
+- Learn repeated patterns (`learn [list|clear]`, `ogren [liste|temizle]`): `node --no-warnings scripts/report.mjs learn [list|clear|project]`
 - Clear the history (`clear <days|all>`, `temizle <gün|hepsi>`): `node --no-warnings scripts/report.mjs clear <days|all>`
   - **Safety rule:** when the user typed only `clear` or `temizle`, never add `all` yourself. Run the command without a value and ask the user how much to delete.
 - Any other word (`help`, `yardım`, `timer 30`): `node --no-warnings scripts/toggle.mjs help`. It shows the usage and changes nothing.

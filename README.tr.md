@@ -112,7 +112,7 @@ Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; es
 `PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez; sonuncusunu kısa bir bildirim söyler:
 
 1. **`claude`** — `claude -p --model sonnet` (hook, MCP ve araçlar kapalı, düşük efor)
-2. **`agy`** — `agy --input-format stream-json --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High; kabuk, dosya, web sayfası ve MCP yasak, web araması kapatılamıyor)
+2. **`agy`** — `agy --input-format stream-json --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High; kabuk, dosya, web sayfası ve MCP yasak kuralıyla kapatılır; web araması ve birkaç küçük araç açık kalır)
 3. **`codex`** — `codex exec --ephemeral --skip-git-repo-check -s read-only -`
 4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
@@ -130,13 +130,13 @@ Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesi
 
 Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22.13+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
 
-`agy` yaptığı her kontrolü kendi sohbetleri arasında da saklar; eklenti bunu ne önleyebilir ne silebilir: `agy conversations list` gösterir, `agy conversations clean` siler. `claude` ve `codex` kayıt tutmayacak şekilde çağrılır.
+`agy` yaptığı her kontrolü kendi sohbetleri arasında da saklar; eklenti bunu ne önleyebilir ne silebilir: `agy conversations list` gösterir, `agy conversations clean` siler. `claude` ve `codex` oturum kaydı kapalı çağrılır.
 
 Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `DB_PASS=…`, `ghp_…`, `npm_…`, `Authorization` başlığı, özel anahtarlar) `[gizlendi]` (İngilizcede `[hidden]`) olur. Parola tırnak içinde değilse `şifre:` sonrası cümlenin sonuna kadar gizlenir. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
 
 - `/prompt-kontrol kayit kapat` (`kayit aç`): Yeni kayıt tutmayı durdurur; kontrol çalışmaya devam eder. Hata olursa `last-error.log` dosyasına yine yazılır, ama metin içermez.
 - `/prompt-kontrol rapor [gün]`: Toplam kontrol, kalite/etki ortalaması ve dönem trendi, en sık açık kalan noktalar, proje özeti ve son kayıtlar (senin saat diliminle).
-- `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar. Her proje yalnız kendi kayıtlarından öğrenir; metni başka bir projede çalışırken gönderilmez.
+- `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar. Her proje yalnız kendi kayıtlarından öğrenir; metni başka bir projede çalışırken gönderilmez. 0.9.4 öncesinde bütün projeler için öğrenilen kalıplar listede `global` olarak görünür ama artık gönderilmez; `ogren temizle` hepsiyle birlikte siler.
 - `/prompt-kontrol temizle <gün|hepsi>`: Belirli günden eski veya tüm yerel geçmişi, ondan öğrenilenlerle birlikte siler; silinen metin veritabanı dosyasından da çıkarılır.
 
 ### İsteğe bağlı ortam değişkenleri

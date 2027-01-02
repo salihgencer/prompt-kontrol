@@ -158,6 +158,29 @@ describe('handlePreInvocation', () => {
     }
   })
 
+  test('kancanın kaydettiğinden öğrenilen kalıp yalnız aynı projede denetçiye ulaşır', async () => {
+    const sandbox = makeSandbox()
+    const seen = path.join(sandbox.base, 'seen.txt')
+    const binDir = makeFakeBinDir({ agy: agySays(CLEAR, `require('node:fs').writeFileSync(${JSON.stringify(seen)}, prompt)`) })
+    const env = { PATH: binDir, HOME: sandbox.base, PROMPT_KONTROL_NO_SYSTEM_PATHS: '1', PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
+    const other = path.join(sandbox.base, 'baska')
+    fs.mkdirSync(other)
+    try {
+      const send = (conversationId, lastUserInput, cwd) => handlePreInvocation(basePayload(sandbox, { conversationId, lastUserInput, cwd }), env)
+      for (const id of ['a', 'b']) await send(id, 'sürüm notunu yaz !!', sandbox.projectDir)
+      execFileSync(process.execPath, ['--no-warnings', path.join(ROOT, 'scripts', 'report.mjs'), 'ogren'], { env })
+      const learned = '!! ile sık geçilen rutin komut: "sürüm notunu yaz"'
+
+      await send('c', 'login hatasını düzelt', sandbox.projectDir)
+      assert.ok(fs.readFileSync(seen, 'utf8').includes(learned))
+      await send('d', 'login hatasını düzelt', other)
+      assert.equal(fs.readFileSync(seen, 'utf8').includes('sürüm notunu yaz'), false)
+    } finally {
+      fs.rmSync(sandbox.base, { recursive: true, force: true })
+      fs.rmSync(binDir, { recursive: true, force: true })
+    }
+  })
+
   test('sonda !! varsa CLI çağrılmaz, ajana işareti yok sayması bildirilir', async () => {
     const sandbox = makeSandbox()
     const binDir = makeFakeBinDir({ agy: `process.exit(99)` })

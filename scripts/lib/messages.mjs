@@ -76,7 +76,7 @@ const TR = {
   clearedOld: (days, count) => `${days} günden eski ${count} kontrol kaydı silindi.`,
   clearInvalid: 'Geçersiz parametre. Kullanım: `temizle <gün>` veya `temizle hepsi`.',
   reportUsage:
-    'Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|proje|global] | temizle <gün|hepsi>]',
+    'Kullanım: node --no-warnings scripts/report.mjs [rapor [gün] [--proje <yol>] | ogren [liste|temizle|proje] | temizle <gün|hepsi>]',
 }
 
 const many = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -156,7 +156,7 @@ const EN = {
   clearedOld: (days, count) => `${many(count, 'check')} older than ${many(days, 'day')} deleted.`,
   clearInvalid: 'Not a valid value. Usage: `clear <days>` or `clear all`.',
   reportUsage:
-    'Usage: node --no-warnings scripts/report.mjs [report [days] [--project <path>] | learn [list|clear|project|global] | clear <days|all>]',
+    'Usage: node --no-warnings scripts/report.mjs [report [days] [--project <path>] | learn [list|clear|project] | clear <days|all>]',
 }
 
 export const MESSAGES = Object.freeze({ tr: TR, en: EN })
