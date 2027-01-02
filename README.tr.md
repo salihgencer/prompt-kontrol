@@ -155,3 +155,7 @@ Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=�
 ```bash
 node --no-warnings --test tests-antigravity/*.test.mjs
 ```
+
+## Lisans
+
+[MIT](LICENSE)

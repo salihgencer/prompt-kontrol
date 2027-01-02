@@ -155,3 +155,7 @@ Before anything is stored, recognized passwords and keys (`password: …`, `API_
 ```bash
 node --no-warnings --test tests-antigravity/*.test.mjs
 ```
+
+## License
+
+[MIT](LICENSE)
