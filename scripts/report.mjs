@@ -111,6 +111,13 @@ function notesOf({ status, prompt, open }) {
   )
 }
 
+/** Prints what was deleted, or that it was not: the person must not believe that text is gone. */
+function tellCleared(m, counts, text) {
+  if (!counts.includes(null)) return console.log(text)
+  console.log(m.clearFailed)
+  process.exitCode = 1
+}
+
 /** Each project learns from its own records only; without `project`, every project does. */
 export async function distillLearnings({ project, env = process.env } = {}) {
   if (!project) {
@@ -216,7 +223,7 @@ async function runCli(argv, env = process.env) {
       const lowerScope = rawScope.toLowerCase()
       const scope = rawScope && lowerScope !== 'hepsi' && lowerScope !== 'all' ? rawScope : undefined
       const removed = await clearLearnings(scope, env)
-      console.log(m.learningsCleared(removed))
+      tellCleared(m, [removed], m.learningsCleared(removed))
       return
     }
     if (sub === 'liste' || sub === 'list') {
@@ -263,14 +270,14 @@ async function runCli(argv, env = process.env) {
     if (target === 'hepsi' || target === 'all') {
       const reviewsRemoved = await clearReviews({}, env)
       const learningsRemoved = await clearLearnings(undefined, env)
-      console.log(m.clearedAll(reviewsRemoved, learningsRemoved))
+      tellCleared(m, [reviewsRemoved, learningsRemoved], m.clearedAll(reviewsRemoved, learningsRemoved))
       return
     }
     if (/^\d+$/.test(target) && Number(target) > 0) {
       const days = Number(target)
       const removed = await clearReviews({ olderThanDays: days }, env)
-      await pruneLearnings(notesOf, env)
-      console.log(m.clearedOld(days, removed))
+      const pruned = await pruneLearnings(notesOf, env)
+      tellCleared(m, [removed, pruned], m.clearedOld(days, removed))
       return
     }
     console.log(m.clearInvalid)
