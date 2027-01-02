@@ -1,0 +1,52 @@
+name: Test
+
+# What lands on main is installed without asking for everyone with auto-update.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  antigravity:
+    name: Antigravity (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest version the README promises, and the current LTS.
+        node: ['22.13.0', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      # No real reviewer CLI may be installed in this job: the tests use fake ones.
+      - run: node --no-warnings --test tests-antigravity/*.test.mjs
+
+  claude-code:
+    name: Claude Code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      # Needs no login. Not type-checked here: only a signed-in session writes the type files.
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - run: claude plugin test ./claude-code
+      - run: claude plugin validate ./claude-code
+      - run: claude plugin validate .
