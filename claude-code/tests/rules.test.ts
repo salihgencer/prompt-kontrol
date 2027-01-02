@@ -25,6 +25,8 @@ test('guesses parantez içindeki tahminleri bulur, bağlantı ve ek etiketini sa
   expect(guesses('[Image #1] ekranını düzelt')).toEqual([])
   expect(guesses('items[0] ve map[key] erişimini düzelt')).toEqual([])
   expect(guesses('- [ ] ve - [x] kutularını koru')).toEqual([])
+  expect(guesses('süre [20] saniye, plan [B], dil [TR]')).toEqual(['[20]', '[B]', '[TR]'])
+  expect(guesses('- [ ] bir\n- [x] iki\n- [X] üç, a[0], dizi[i], [] ve [1](https://ornek.com)')).toEqual([])
   expect(guesses('Google girişine dokunma')).toEqual([])
 })
 

@@ -252,6 +252,7 @@ test('isFaithful eksik parçayı, kaybolan tahmini ve cevap yazmayı yakalar', (
   expect(isFaithful('fiyat 1.500 olsun', 'make the price 21.500')).toBe(false)
   expect(isFaithful('portu 80 yap', 'set the port to 80.')).toBe(true)
   expect(isFaithful('port 8080, yedeği 80 olsun', 'port 8080, with 80 as the fallback')).toBe(true)
+  expect(isFaithful('süreyi [20] yap', 'set the timer to 20')).toBe(false)
   expect(isFaithful('bana bir şiir yaz', 'Roses are red. '.repeat(20))).toBe(false)
   expect(isFaithful('bu üç ekranı da aynı şekilde düzenle ve testlerini yaz lütfen', 'fix it')).toBe(false)
 })

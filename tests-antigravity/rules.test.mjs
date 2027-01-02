@@ -52,6 +52,8 @@ describe('guesses', () => {
     assert.deepEqual(guesses('[Pasted text #1] içeriğini düzelt'), [])
     assert.deepEqual(guesses('items[0] ve map[key] erişimini düzelt'), [])
     assert.deepEqual(guesses('- [ ] ve - [x] kutularını koru'), [])
+    assert.deepEqual(guesses('süre [20] saniye, plan [B], dil [TR]'), ['[20]', '[B]', '[TR]'])
+    assert.deepEqual(guesses('- [ ] bir\n- [x] iki\n- [X] üç, a[0], dizi[i], [] ve [1](https://ornek.com)'), [])
     assert.deepEqual(guesses('Google girişine dokunma'), [])
   })
 })
