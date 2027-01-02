@@ -10,6 +10,7 @@ import { getReport, upsertLearning } from '../scripts/lib/db.mjs'
 import { setHistoryOff } from '../scripts/lib/state.mjs'
 import { handlePreInvocation } from '../scripts/pre-invocation.mjs'
 import { handleStop } from '../scripts/stop.mjs'
+import { agySays } from './fake-agy.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const STOP_SCRIPT = path.join(ROOT, 'scripts', 'stop.mjs')
@@ -50,11 +51,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const captured = path.join(sandbox.base, 'prompt.txt')
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
     const binDir = makeFakeBinDir({
-      agy: `
-        const fs = require('node:fs')
-        fs.writeFileSync(${JSON.stringify(captured)}, process.argv[3] || '')
-        process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
-      `,
+      agy: agySays(OPEN, `require('node:fs').writeFileSync(${JSON.stringify(captured)}, prompt)`),
     })
     const env = {
       PATH: binDir,
@@ -164,7 +161,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const symlinkPath = path.join(sandbox.base, 'stop-link.mjs')
     fs.symlinkSync(STOP_SCRIPT, symlinkPath)
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+      agy: agySays(CLEAR),
     })
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
@@ -225,7 +222,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const sandbox = makeSandbox()
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+      agy: agySays(OPEN),
     })
     const env = {
       PATH: binDir,
@@ -322,7 +319,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     ]) {
       const sandbox = makeSandbox()
       const transcriptPath = path.join(sandbox.artifactDir, 'transcript.jsonl')
-      const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})` })
+      const binDir = makeFakeBinDir({ agy: agySays(OPEN) })
       const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       const payload = { conversationId: 'c', cwd: sandbox.projectDir, transcriptPath, artifactDirectoryPath: sandbox.artifactDir }
       try {
@@ -355,7 +352,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     ]) {
       const sandbox = makeSandbox()
       const transcriptPath = path.join(sandbox.artifactDir, 'transcript.jsonl')
-      const binDir = makeFakeBinDir({ agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})` })
+      const binDir = makeFakeBinDir({ agy: agySays(OPEN) })
       const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir }
       const payload = { conversationId: 'c', cwd: sandbox.projectDir, transcriptPath, artifactDirectoryPath: sandbox.artifactDir }
       const send = () => handlePreInvocation({ ...payload, invocationNum: 0, lastUserInput: 'devam' }, env)
@@ -380,7 +377,7 @@ describe('PreInvocation DB logging & <history_hints> + Stop outcome capture', ()
     const sandbox = makeSandbox()
     const transcript = path.join(sandbox.artifactDir, 'transcript.jsonl')
     const binDir = makeFakeBinDir({
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+      agy: agySays(OPEN),
     })
     const env = { PATH: binDir, PROMPT_KONTROL_LANG: 'tr', PROMPT_KONTROL_STATE_DIR: sandbox.dataDir, PROMPT_KONTROL_MODE: 'auto' }
     try {

@@ -1,3 +1,5 @@
+import { asMaterial, fromReviewer } from './quote.mjs'
+
 export const MAX_PROMPT = 8_000
 const LONG_PROMPT = 2_000
 const MAX_OPEN = 3
@@ -60,12 +62,13 @@ function validateVerdict(raw) {
     language: typeof raw.language === 'string' ? raw.language.trim() : '',
     open: raw.open
       .filter(one => typeof one === 'string' && one.trim() !== '')
-      .slice(0, MAX_OPEN),
+      .slice(0, MAX_OPEN)
+      .map(fromReviewer),
     quality,
     impact,
     // Left out, it counts as risky: auto mode then asks instead of acting.
     risky: raw.risky !== false,
-    suggestion: typeof raw.suggestion === 'string' ? raw.suggestion.trim() : '',
+    suggestion: typeof raw.suggestion === 'string' ? fromReviewer(raw.suggestion.trim()) : '',
   }
 }
 
@@ -134,5 +137,5 @@ export function parseVerdict(text) {
 }
 
 export function buildReviewPrompt(context, prompt, shortenFn) {
-  return `${RULES}\n\n${context}\n<prompt>\n${shortenFn(prompt, MAX_PROMPT)}\n</prompt>`
+  return `${RULES}\n\n${context}\n<prompt>\n${asMaterial(shortenFn(prompt, MAX_PROMPT))}\n</prompt>`
 }

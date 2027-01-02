@@ -11,8 +11,6 @@ export const PROVIDER_ORDER = Object.freeze(['claude', 'agy', 'codex'])
 const DEFAULT_TIMEOUT_MS = 20_000
 const MAX_OUTPUT_BYTES = 512 * 1024
 const MAX_STDERR_BYTES = 4 * 1024
-// Windows caps a whole command line at 32,767 characters, Linux one argument at 128 KiB.
-const MAX_ARGV_PROMPT = process.platform === 'win32' ? 24_000 : 56_000
 const SIGKILL_GRACE_MS = 200
 
 function isExecutableFile(filePath) {
@@ -103,14 +101,32 @@ export function resolveSpawnCommand(executable, args, platform = process.platfor
   return { command: executable, args, shell: false }
 }
 
-function buildArgvPrompt(context, prompt) {
-  const full = buildReviewPrompt(context, prompt, shorten)
-  if (full.length <= MAX_ARGV_PROMPT) return full
-  const contextBudget = Math.max(2_000, MAX_ARGV_PROMPT - (full.length - context.length))
-  return buildReviewPrompt(shorten(context, contextBudget), prompt, shorten)
+/**
+ * For this run only, over the person's own settings, which may allow every
+ * tool unasked. agy ignores a `*` rule, so each kind is named; web search has none.
+ */
+const AGY_SETTINGS = JSON.stringify({
+  toolPermission: 'request-review',
+  permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] },
+})
+
+/** The reply out of agy's event lines; it exits with 0 even when it did not take the message. */
+function readAgyReply(stdout) {
+  for (const line of stdout.trimEnd().split('\n').reverse()) {
+    try {
+      const { event, result } = JSON.parse(line)
+      if (event !== 'result') continue
+      return result.status === 'SUCCESS'
+        ? { text: String(result.response) }
+        : { error: `${result.status}: ${String(result.error).slice(0, 200)}` }
+    } catch {
+      // Not an event line.
+    }
+  }
+  return { error: 'no result' }
 }
 
-function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
+function buildCommandSpec(provider, fullPrompt, env) {
   switch (provider) {
     case 'claude':
       return {
@@ -132,12 +148,19 @@ function buildCommandSpec(provider, context, prompt, fullPrompt, env) {
     case 'agy':
       return {
         args: [
-          '-p',
-          buildArgvPrompt(context, prompt),
+          // Other users of the computer can read a command line, so the text goes by stdin.
+          '--input-format',
+          'stream-json',
+          '--output-format',
+          'stream-json',
+          '--disable-slash-commands',
+          '--settings',
+          AGY_SETTINGS,
           '--model',
           env?.PROMPT_KONTROL_AGY_MODEL || 'gemini-4-neon-high',
         ],
-        stdinText: null,
+        stdinText: `${JSON.stringify({ event: 'user', message: { content: fullPrompt } })}\n`,
+        readReply: readAgyReply,
       }
     case 'codex': {
       // It runs in the temp directory, which is no git repository.
@@ -177,7 +200,7 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
       child = spawn(target.command, target.args, {
         shell: target.shell,
         cwd: os.tmpdir(),
-        stdio: [stdinText !== null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         env: buildChildEnv(executable, env),
       })
     } catch (error) {
@@ -238,12 +261,10 @@ function runCommand(executable, args, stdinText, timeoutMs, env) {
       finish({ ok: false, stdout: '', reason: `exit ${code}${errHint ? `: ${errHint}` : ''}` })
     })
 
-    if (stdinText !== null && child.stdin) {
-      child.stdin.on('error', () => {
-        // Ignore EPIPE when child exits early.
-      })
-      child.stdin.end(stdinText, 'utf8')
-    }
+    child.stdin?.on('error', () => {
+      // Ignore EPIPE when child exits early.
+    })
+    child.stdin?.end(stdinText, 'utf8')
   })
 }
 
@@ -262,8 +283,11 @@ export async function reviewWithProviders({
         : DEFAULT_TIMEOUT_MS
 
   const pinned = env?.PROMPT_KONTROL_PROVIDER?.trim().toLowerCase()
-  const candidates =
-    pinned && PROVIDER_ORDER.includes(pinned) ? [pinned] : [...PROVIDER_ORDER]
+  // Someone who names a provider wants no other one to get their text.
+  if (pinned && !PROVIDER_ORDER.includes(pinned)) {
+    return { status: 'unknown_provider', name: pinned, tried: [], errors: [`PROMPT_KONTROL_PROVIDER: ${pinned}`] }
+  }
+  const candidates = pinned ? [pinned] : [...PROVIDER_ORDER]
 
   const available = candidates
     .map(name => ({ name, executable: findExecutable(name, env) }))
@@ -288,7 +312,7 @@ export async function reviewWithProviders({
       ? Math.max(100, Math.min(remaining, Math.floor(remaining * 0.65)))
       : remaining
 
-    const spec = buildCommandSpec(name, context, prompt, fullPrompt, env)
+    const spec = buildCommandSpec(name, fullPrompt, env)
     if (!spec) continue
 
     tried.push(name)
@@ -304,12 +328,18 @@ export async function reviewWithProviders({
       continue
     }
 
-    const verdict = parseVerdict(stdout)
+    const reply = spec.readReply?.(stdout) ?? { text: stdout }
+    if (reply.error) {
+      errors.push(`${name}: ${reply.error}`)
+      continue
+    }
+
+    const verdict = parseVerdict(reply.text)
     if (verdict !== null) {
       return { status: 'ok', provider: name, verdict }
     }
-    const sample = stdout.replace(/\s+/g, ' ').trim().slice(0, 120)
-    errors.push(`${name}: invalid-json${sample ? ` (${sample})` : ''}`)
+    // Not the reply itself: it may quote the prompt, and errors are kept on disk.
+    errors.push(`${name}: invalid-json`)
   }
 
   return { status: 'failed', tried, errors }

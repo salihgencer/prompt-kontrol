@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,6 +12,7 @@ import {
   resolveSpawnCommand,
   reviewWithProviders,
 } from '../scripts/lib/providers.mjs'
+import { agySays } from './fake-agy.mjs'
 
 const CLEAR = { language: 'tr', open: [], quality: 92, impact: 88, risky: false, suggestion: '' }
 const OPEN = {
@@ -71,7 +73,7 @@ describe('detectProviders & findExecutable', () => {
 
 describe('reviewWithProviders', () => {
   test('claude varsa öncelikli olarak --model sonnet ve PROMPT_KONTROL_INTERNAL=1 ile çalışır', async () => {
-    const capture = path.join(os.tmpdir(), `pk-cap-${Date.now()}.json`)
+    const capture = path.join(os.tmpdir(), `pk-cap-${randomUUID()}.json`)
     const dir = makeFakeBinDir({
       claude: `
         const fs = require('node:fs')
@@ -89,7 +91,7 @@ describe('reviewWithProviders', () => {
           process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
         })
       `,
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})`,
+      agy: agySays(OPEN),
     })
     try {
       const res = await reviewWithProviders({
@@ -119,13 +121,9 @@ describe('reviewWithProviders', () => {
   })
 
   test('claude yoksa agy (--model gemini-4-neon-high) -> codex sırasıyla yedeklenir', async () => {
-    const capture = path.join(os.tmpdir(), `pk-agy-${Date.now()}.json`)
+    const capture = path.join(os.tmpdir(), `pk-agy-${randomUUID()}.json`)
     const dirAgy = makeFakeBinDir({
-      agy: `
-        const fs = require('node:fs')
-        fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)))
-        process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))})
-      `,
+      agy: agySays(OPEN, `require('node:fs').writeFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2), prompt }))`),
     })
     try {
       const res = await reviewWithProviders({
@@ -136,11 +134,19 @@ describe('reviewWithProviders', () => {
       assert.equal(res.status, 'ok')
       assert.equal(res.provider, 'agy')
       assert.deepEqual(res.verdict, OPEN)
-      const argv = JSON.parse(fs.readFileSync(capture, 'utf8'))
-      assert.equal(argv[0], '-p')
-      assert.ok(argv[1].includes('hatayı düzelt'))
-      assert.equal(argv[2], '--model')
-      assert.equal(argv[3], 'gemini-4-neon-high')
+      const { argv, prompt } = JSON.parse(fs.readFileSync(capture, 'utf8'))
+      const valueOf = flag => argv[argv.indexOf(flag) + 1]
+      // Komut satırını bilgisayardaki herkes görebilir: metin orada olmaz.
+      assert.ok(prompt.includes('hatayı düzelt'))
+      assert.equal(argv.join(' ').includes('hatayı düzelt'), false)
+      assert.equal(valueOf('--model'), 'gemini-4-neon-high')
+      assert.equal(valueOf('--input-format'), 'stream-json')
+      assert.equal(valueOf('--output-format'), 'stream-json')
+      assert.ok(argv.includes('--disable-slash-commands'))
+      // Kişi bütün izinleri açmış olsa da denetçi komut çalıştıramaz, dosya açamaz. `*` kuralını agy yok sayıyor.
+      const { toolPermission, permissions } = JSON.parse(valueOf('--settings'))
+      assert.equal(toolPermission, 'request-review')
+      assert.deepEqual(permissions.deny, ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'])
     } finally {
       fs.rmSync(dirAgy, { recursive: true, force: true })
       fs.rmSync(capture, { force: true })
@@ -182,7 +188,7 @@ describe('reviewWithProviders', () => {
           process.exit(1)
         })
       `,
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+      agy: agySays(CLEAR),
     })
     try {
       const res = await reviewWithProviders({
@@ -237,14 +243,10 @@ describe('reviewWithProviders', () => {
   })
 
   test('kabuk meta karakterleri kabuk çalıştırmadan olduğu gibi iletilir', async () => {
-    const marker = path.join(os.tmpdir(), `pk-pwn-${Date.now()}`)
+    const marker = path.join(os.tmpdir(), `pk-pwn-${randomUUID()}`)
     const payload = `$(touch ${marker}) \`touch ${marker}\` "quotes" 'single'`
     const dir = makeFakeBinDir({
-      agy: `
-        const arg = process.argv[3]
-        if (!arg.includes(${JSON.stringify(payload)})) process.exit(5)
-        process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
-      `,
+      agy: agySays(CLEAR, `if (!prompt.includes(${JSON.stringify(payload)})) process.exit(5)`),
     })
     try {
       const res = await reviewWithProviders({
@@ -262,11 +264,7 @@ describe('reviewWithProviders', () => {
 
   test('PROMPT_KONTROL_PROVIDER ve model ortam değişkenleri çalışır', async () => {
     const dir = makeFakeBinDir({
-      agy: `
-        const modelIdx = process.argv.indexOf('--model')
-        if (process.argv[modelIdx + 1] !== 'gemini-helium-low') process.exit(9)
-        process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
-      `,
+      agy: agySays(CLEAR, `if (process.argv[process.argv.indexOf('--model') + 1] !== 'gemini-helium-low') process.exit(9)`),
       claude: `
         process.stdin.resume()
         process.stdin.on('end', () => process.stdout.write(${JSON.stringify(JSON.stringify(OPEN))}))
@@ -286,8 +284,46 @@ describe('reviewWithProviders', () => {
     }
   })
 
+  test('PROMPT_KONTROL_PROVIDER tanınmazsa hiçbir sağlayıcıya bir şey gitmez', async () => {
+    const dir = makeFakeBinDir(
+      Object.fromEntries(PROVIDER_ORDER.map(name => [name, `require('node:fs').writeFileSync(__dirname + '/cagrildi', '')`])),
+    )
+    try {
+      for (const name of ['cluade', 'claude,codex']) {
+        const res = await reviewWithProviders({ context: '', prompt: 'test', env: { PATH: dir, PROMPT_KONTROL_PROVIDER: name } })
+        assert.equal(res.status, 'unknown_provider')
+        assert.deepEqual(res.tried, [])
+        assert.ok(res.errors[0].includes(name))
+      }
+      assert.equal(fs.existsSync(path.join(dir, 'cagrildi')), false)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('agy 0 ile çıksa da sonucu yoksa veya hatalıysa kontrol başarısız sayılır', async () => {
+    const line = one => `${JSON.stringify(one)}\n`
+    const failed = { event: 'result', result: { status: 'ERROR', response: JSON.stringify(CLEAR), error: 'quota exceeded' } }
+    for (const [out, error] of [
+      ['', 'agy: no result'],
+      [JSON.stringify(CLEAR), 'agy: no result'],
+      [line({ event: 'init', init: {} }), 'agy: no result'],
+      [line(failed), 'agy: ERROR: quota exceeded'],
+      [line({ event: 'result', result: { status: 'SUCCESS', response: 'Bir plan hazırladım.' } }), 'agy: invalid-json'],
+    ]) {
+      const dir = makeFakeBinDir({ agy: `process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(${JSON.stringify(out)}))` })
+      try {
+        const res = await reviewWithProviders({ context: '', prompt: 'test', env: { PATH: dir } })
+        assert.equal(res.status, 'failed')
+        assert.deepEqual(res.errors, [error])
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  })
+
   test('SIGTERM yakalayan takılı CLI SIGKILL ile gerçekten sonlandırılır', async () => {
-    const pidFile = path.join(os.tmpdir(), `pk-sigkill-${Date.now()}.pid`)
+    const pidFile = path.join(os.tmpdir(), `pk-sigkill-${randomUUID()}.pid`)
     const dir = makeFakeBinDir({
       agy: `
         const fs = require('node:fs')
@@ -323,7 +359,7 @@ describe('reviewWithProviders', () => {
   test('birincil CLI (claude) takılırsa kalan bütçe ile agy yedeğine geçilir', async () => {
     const dir = makeFakeBinDir({
       claude: `setTimeout(() => {}, 30000)`,
-      agy: `process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})`,
+      agy: agySays(CLEAR),
     })
     try {
       const res = await reviewWithProviders({
@@ -340,13 +376,9 @@ describe('reviewWithProviders', () => {
     }
   })
 
-  test('uzun bağlam argv limitini aşmaz (agy için güvenli kırpma)', async () => {
+  test('uzun bağlam agy için kırpılmadan gider', async () => {
     const dir = makeFakeBinDir({
-      agy: `
-        const arg = process.argv[3]
-        if (arg.length > (process.platform === 'win32' ? 26000 : 58000)) process.exit(7)
-        process.stdout.write(${JSON.stringify(JSON.stringify(CLEAR))})
-      `,
+      agy: agySays(CLEAR, `if (!prompt.includes('a'.repeat(80000))) process.exit(7)`),
     })
     try {
       const hugeContext = `<conversation>\n${'a'.repeat(80000)}\n</conversation>`

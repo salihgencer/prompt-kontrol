@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { shorten } from './context.mjs'
 import { maskSecrets } from './mask.mjs'
+import { withoutMark } from './quote.mjs'
 import { isHistoryOff, messages, resolveStateDir } from './state.mjs'
 
 const MAX_STORED_PROMPT = 2_000
@@ -121,10 +122,23 @@ function purgeDeleted(db) {
 }
 
 export function sanitizeHintText(text) {
-  return String(text ?? '')
+  return withoutMark(String(text ?? ''))
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+function storedNote(note) {
+  return sanitizeHintText(note).slice(0, MAX_LEARNING_NOTE)
+}
+
+function parseOpen(json) {
+  try {
+    const parsed = JSON.parse(json || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
 }
 
 function clip(value, max, hidden) {
@@ -264,7 +278,7 @@ export async function upsertLearning(
   { scope = 'global', kind = 'preference', note, seen },
   env = process.env,
 ) {
-  const cleanNote = sanitizeHintText(note).slice(0, MAX_LEARNING_NOTE)
+  const cleanNote = storedNote(note)
   if (!cleanNote) return false
   const cleanScope = typeof scope === 'string' && scope.trim() ? scope.trim() : 'global'
   const cleanKind = ['skip_pattern', 'common_gap', 'preference'].includes(kind) ? kind : 'preference'
@@ -293,9 +307,9 @@ export async function listLearnings(scope, env = process.env) {
       const rows = scope
         ? db
             .prepare(
-              'SELECT id, scope, kind, note, hits, updated_at FROM learnings WHERE scope = ? OR scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 20',
+              'SELECT id, scope, kind, note, hits, updated_at FROM learnings WHERE scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 20',
             )
-            .all(scope, 'global')
+            .all(scope)
         : db
             .prepare('SELECT id, scope, kind, note, hits, updated_at FROM learnings ORDER BY hits DESC, updated_at DESC LIMIT 50')
             .all()
@@ -326,19 +340,82 @@ export async function clearLearnings(scope, env = process.env) {
   )
 }
 
+/** Every project with a record; a record without one teaches nothing, as it could be anyone's. */
+export async function listProjects(env = process.env) {
+  return withDb(
+    env,
+    db => db.prepare("SELECT DISTINCT project FROM reviews WHERE project <> '' ORDER BY project").all().map(row => row.project),
+    [],
+  )
+}
+
+/**
+ * Deletes what was learned from records that are gone. `notesOf` gives every
+ * note a remaining record could have taught.
+ */
+export async function pruneLearnings(notesOf, env = process.env) {
+  return withDb(
+    env,
+    db => {
+      const alive = new Set()
+      for (const row of db.prepare("SELECT project, status, prompt, open_json FROM reviews WHERE status IN ('open', 'bypass')").iterate()) {
+        for (const note of notesOf({ status: row.status, prompt: row.prompt, open: parseOpen(row.open_json) })) {
+          const stored = storedNote(note)
+          // `global`: versions before 0.9.4 kept every project's patterns there.
+          alive.add(JSON.stringify([row.project, stored])).add(JSON.stringify(['global', stored]))
+        }
+      }
+      const gone = db
+        .prepare("SELECT id, scope, note FROM learnings WHERE kind IN ('common_gap', 'skip_pattern')")
+        .all()
+        .filter(row => !alive.has(JSON.stringify([row.scope, row.note])))
+      const remove = db.prepare('DELETE FROM learnings WHERE id = ?')
+      for (const row of gone) remove.run(row.id)
+      if (gone.length > 0) purgeDeleted(db)
+      return gone.length
+    },
+    0,
+  )
+}
+
+/** The file used where `node:sqlite` is missing; a line that cannot be dated goes too. */
+function clearJsonl(cutoff, env) {
+  const file = jsonlFilePath(env)
+  try {
+    const kept = fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .filter(line => {
+        try {
+          return JSON.parse(line).created_at >= cutoff
+        } catch {
+          return false
+        }
+      })
+    fs.writeFileSync(file, kept.map(line => `${line}\n`).join(''), 'utf8')
+  } catch {
+    // No such file.
+  }
+}
+
 export async function clearReviews({ olderThanDays } = {}, env = process.env) {
   if (olderThanDays !== undefined) {
     if (typeof olderThanDays !== 'number' || !Number.isFinite(olderThanDays) || olderThanDays <= 0) {
       return 0
     }
   }
-  if (olderThanDays === undefined) fs.rmSync(jsonlFilePath(env), { force: true })
+  const cutoff = olderThanDays && new Date(Date.now() - olderThanDays * 86_400_000).toISOString()
+  if (cutoff) {
+    clearJsonl(cutoff, env)
+  } else {
+    fs.rmSync(jsonlFilePath(env), { force: true })
+    fs.rmSync(path.join(resolveStateDir(env), 'last-error.log'), { force: true })
+  }
 
   return withDb(
     env,
     db => {
-      if (olderThanDays !== undefined) {
-        const cutoff = new Date(Date.now() - olderThanDays * 86_400_000).toISOString()
+      if (cutoff) {
         const info = db.prepare('DELETE FROM reviews WHERE created_at < ?').run(cutoff)
         purgeDeleted(db)
         return Number(info.changes ?? 0)
@@ -351,35 +428,26 @@ export async function clearReviews({ olderThanDays } = {}, env = process.env) {
   )
 }
 
+/** Only from this project's own records: the reviewer must not get another project's text. */
 export async function buildHistoryHints(project, env = process.env) {
+  if (!project) return ''
+
   return withDb(
     env,
     db => {
       const lines = []
-      const learnings = project
-        ? db
-            .prepare(
-              'SELECT kind, note FROM learnings WHERE scope = ? OR scope = ? ORDER BY CASE WHEN scope = ? THEN 0 ELSE 1 END, hits DESC, updated_at DESC LIMIT 5',
-            )
-            .all(project, 'global', project)
-        : db
-            .prepare('SELECT kind, note FROM learnings WHERE scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 5')
-            .all('global')
+      const learnings = db
+        .prepare('SELECT kind, note FROM learnings WHERE scope = ? ORDER BY hits DESC, updated_at DESC LIMIT 5')
+        .all(project)
 
       for (const item of learnings) {
         const clean = sanitizeHintText(item.note)
         if (clean) lines.push(`- [${item.kind}] ${clean}`)
       }
 
-      const bypassRows = project
-        ? db
-            .prepare(
-              "SELECT prompt FROM reviews WHERE status = 'bypass' AND project = ? ORDER BY created_at DESC LIMIT 3",
-            )
-            .all(project)
-        : db
-            .prepare("SELECT prompt FROM reviews WHERE status = 'bypass' ORDER BY created_at DESC LIMIT 3")
-            .all()
+      const bypassRows = db
+        .prepare("SELECT prompt FROM reviews WHERE status = 'bypass' AND project = ? ORDER BY created_at DESC LIMIT 3")
+        .all(project)
 
       if (bypassRows.length > 0) {
         const samples = bypassRows
@@ -576,27 +644,18 @@ export async function getRecentReviewsForLearning({ limit = 40, project } = {}, 
               "SELECT id, project, status, prompt, quality, impact, open_json, suggestion, outcome, user_response FROM reviews WHERE status IN ('open', 'bypass') ORDER BY created_at DESC LIMIT ?",
             )
             .all(safeLimit)
-      return rows.map(r => {
-        let open = []
-        try {
-          const parsed = JSON.parse(r.open_json || '[]')
-          if (Array.isArray(parsed)) open = parsed
-        } catch {
-          open = []
-        }
-        return {
-          id: Number(r.id),
-          project: r.project,
-          status: r.status,
-          prompt: r.prompt,
-          quality: r.quality,
-          impact: r.impact,
-          open,
-          suggestion: r.suggestion,
-          outcome: r.outcome,
-          userResponse: r.user_response,
-        }
-      })
+      return rows.map(r => ({
+        id: Number(r.id),
+        project: r.project,
+        status: r.status,
+        prompt: r.prompt,
+        quality: r.quality,
+        impact: r.impact,
+        open: parseOpen(r.open_json),
+        suggestion: r.suggestion,
+        outcome: r.outcome,
+        userResponse: r.user_response,
+      }))
     },
     [],
   )

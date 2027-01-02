@@ -68,7 +68,7 @@ Kontrol edilmeyenler: `/` komutları, görsel gibi bir eki olan promptlar (kısa
 
 ### Kural dosyaları
 
-Denetçi projenin kökünde bulduğu şu dosyaları birlikte okur: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (Antigravity'de ayrıca `GEMINI.md`). Tek başına satırdaki `@docs/kural.md` gibi proje içi bağlantılar bir seviye açılır. `CLAUDE.local.md` kişisel olabileceği için okunmaz.
+Denetçi projenin kökünde bulduğu şu dosyaları birlikte okur: `.prompt-kontrol.md`, `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md` (Antigravity'de ayrıca `GEMINI.md`). Tek başına satırdaki `@docs/kural.md` gibi proje içi bağlantılar bir seviye açılır. `CLAUDE.local.md` gibi adı `.local.md` ile bitenler kişisel olabileceği için okunmaz; sembolik bağlantıyla proje klasörünün dışına çıkan dosyalar da okunmaz.
 
 Toplam sınır 16.000 karakterdir; aşılırsa önce kısa dosyalar tam alınır, uzunların ortası çıkarılır. Kaçmaması gereken kuralları (ör. "test ortamı yok, siparişler gerçek tahsilat üretir") kısa bir `.prompt-kontrol.md` dosyasına yaz.
 
@@ -112,11 +112,11 @@ Otomatik güncellenmez. Güncellemek için aynı komutu yeniden çalıştır; es
 `PreInvocation` hook'u yazdığın her yeni mesajda bağlamı (`transcript`, [kural dosyaları](#kural-dosyaları), `git status`) toplayıp kurulu CLI'ları sırayla dener (toplam 20 saniye bütçe). Arka plan işi bitince ajanın kendi başlattığı turlar, `/` komutları ve görsel ya da belge ekli mesajlar kontrol edilmez; sonuncusunu kısa bir bildirim söyler:
 
 1. **`claude`** — `claude -p --model sonnet` (hook, MCP ve araçlar kapalı, düşük efor)
-2. **`agy`** — `agy -p --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High)
+2. **`agy`** — `agy --input-format stream-json --model gemini-4-neon-high` (Antigravity aboneliğinden Gemini Neon High; kabuk, dosya, web sayfası ve MCP yasak kuralıyla kapatılır; web araması ve birkaç küçük araç açık kalır)
 3. **`codex`** — `codex exec --ephemeral --skip-git-repo-check -s read-only -`
 4. **Hiçbiri kurulu değilse (ör. Remote oturumlar):** Eklentideki salt-okunur `prompt-kontrol-reviewer` (`model: flash`) alt-ajanı.
 
-Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesini kullanır. `agy` denediğimiz makinede 40 saniyeden uzun sürdüğü için bu süreye sığmadı. `claude` kurulu değilse ve "Prompt kontrol edilemedi" görüyorsan, `codex` kuruluysa `PROMPT_KONTROL_PROVIDER=codex` ayarla. Hiçbiri yetişmezse prompt olduğu gibi gider; nedeni `/prompt-kontrol durum` gösterir.
+Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesini kullanır. `agy` denediğimiz makinede 12-28 saniye sürdü, yani bu süreye çoğu zaman sığmıyor. `claude` kurulu değilse ve "Prompt kontrol edilemedi" görüyorsan, `codex` kuruluysa `PROMPT_KONTROL_PROVIDER=codex` ayarla. Hiçbiri yetişmezse prompt olduğu gibi gider; nedeni `/prompt-kontrol durum` gösterir.
 
 - **Her şey netse:** Satır içinde yalnızca `Kalite X · Etki Y` görünür, ana modele ek yük binmez.
 - **Açık karar varsa (varsayılan):** Ajandan işe başlamadan önce sana sorması istenir: puan, açık noktalar ve öneri görünür; öneriyi mi kendi promptunu mu uygulayacağını sen seçersin. Soruyu ajan sorar; Claude Code'daki pencere gibi kesin bir engel değildir.
@@ -130,18 +130,20 @@ Süre notu: Başka CLI da kuruluysa `claude` toplam sürenin en çok 13 saniyesi
 
 Her kontrol (`!!` bypass dahil) sıfır dış bağımlılıkla (Node 22.13+ `node:sqlite`, `0600` dosya izni) yalnızca senin makinede `~/.gemini/config/prompt-kontrol/history.sqlite` dosyasına kaydedilir; proje reposuna yazılmaz. Tur bitince hafif bir `Stop` hook'u kullanıcının sonucunu ve asistanın kısa cevap özetini aynı kayda işler.
 
-Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `ghp_…`, özel anahtarlar) `[gizlendi]` (İngilizcede `[hidden]`) olur. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
+`agy` yaptığı her kontrolü kendi sohbetleri arasında da saklar; eklenti bunu ne önleyebilir ne silebilir: `agy conversations list` gösterir, `agy conversations clean` siler. `claude` ve `codex` oturum kaydı kapalı çağrılır.
 
-- `/prompt-kontrol kayit kapat` (`kayit aç`): Yeni kayıt tutmayı durdurur; kontrol çalışmaya devam eder.
+Kayda yazılmadan önce tanınan parola ve anahtarlar (`şifre: …`, `API_KEY=…`, `DB_PASS=…`, `ghp_…`, `npm_…`, `Authorization` başlığı, özel anahtarlar) `[gizlendi]` (İngilizcede `[hidden]`) olur. Parola tırnak içinde değilse `şifre:` sonrası cümlenin sonuna kadar gizlenir. Cümle içinde düz yazılan bir parola tanınmaz. Maskeleme yalnız kayıt içindir: denetçiye giden metni değiştirmez ve eski kayıtlara işlemez.
+
+- `/prompt-kontrol kayit kapat` (`kayit aç`): Yeni kayıt tutmayı durdurur; kontrol çalışmaya devam eder. Hata olursa `last-error.log` dosyasına yine yazılır, ama metin içermez.
 - `/prompt-kontrol rapor [gün]`: Toplam kontrol, kalite/etki ortalaması ve dönem trendi, en sık açık kalan noktalar, proje özeti ve son kayıtlar (senin saat diliminle).
-- `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar.
-- `/prompt-kontrol temizle <gün|hepsi>`: Belirli günden eski veya tüm yerel geçmişi siler; silinen metin veritabanı dosyasından da çıkarılır.
+- `/prompt-kontrol ogren` (`ogren liste` / `ogren temizle`): Tekrarlayan açık soruları ve `!!` bypass kalıplarını `learnings` tablosuna kaydeder; denetçi sonraki turlarda bu kısa `<history_hints>` bağlamıyla projene ve alışkanlıklarına uyum sağlar. Her proje yalnız kendi kayıtlarından öğrenir; metni başka bir projede çalışırken gönderilmez. 0.9.4 öncesinde bütün projeler için öğrenilen kalıplar listede `global` olarak görünür ama artık gönderilmez; `ogren temizle` hepsiyle birlikte siler.
+- `/prompt-kontrol temizle <gün|hepsi>`: Belirli günden eski veya tüm yerel geçmişi, ondan öğrenilenlerle birlikte siler; silinen metin veritabanı dosyasından da çıkarılır.
 
 ### İsteğe bağlı ortam değişkenleri
 
 - `PROMPT_KONTROL_MODE`: Modu sabitler (`ask` veya `auto`) ve `/prompt-kontrol oto` seçiminin önüne geçer.
 - `PROMPT_KONTROL_LANG`: Dili sabitler (`tr` veya `en`) ve `/prompt-kontrol dil` seçiminin önüne geçer.
-- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`).
+- `PROMPT_KONTROL_PROVIDER`: Tek sağlayıcıya sabitle (`claude`, `agy`, `codex`). Başka bir ad yazılırsa hiçbir sağlayıcıya bir şey gönderilmez, sohbetteki bildirim bunu söyler.
 - `PROMPT_KONTROL_CLAUDE_MODEL`: Varsayılan `sonnet` modelini değiştir (ör. `claude-opus-5-6`).
 - `PROMPT_KONTROL_AGY_MODEL`: Varsayılan `gemini-4-neon-high` modelini değiştir.
 - `PROMPT_KONTROL_CODEX_MODEL`: Yedek `codex` modelini özelleştir.

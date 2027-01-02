@@ -1,6 +1,7 @@
 import type { EngineInterface, Timer } from 'claude-code'
 
 import { shorten } from './context'
+import { asMaterial } from './quote'
 import { parseVerdict } from './rules'
 import type { Verdict } from './rules'
 
@@ -48,7 +49,7 @@ export async function review(
     {
       model: 'sonnet',
       system: RULES,
-      prompt: `${context}\n<prompt>\n${shorten(prompt, MAX_PROMPT)}\n</prompt>`,
+      prompt: `${context}\n<prompt>\n${asMaterial(shorten(prompt, MAX_PROMPT))}\n</prompt>`,
       schema: SCHEMA,
       effort: 'low',
     },

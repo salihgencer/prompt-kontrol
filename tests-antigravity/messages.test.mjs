@@ -101,7 +101,7 @@ describe('İngilizce', () => {
       for (const args of [['status'], ['auto', 'maybe'], ['auto', 'on'], ['history', 'off'], ['history', 'on'], ['off'], ['on'], ['toggle'], ['help']]) {
         assert.doesNotMatch(script(env, 'toggle.mjs', ...args), TURKISH, args.join(' '))
       }
-      await recordReview({ project: '', status: 'open', prompt: 'password: hunter22 fix it', quality: 40, impact: 50, open: ['Which one?'], outcome: 'accepted' }, env)
+      await recordReview({ project: '', status: 'open', prompt: 'password: hunter22. Fix it', quality: 40, impact: 50, open: ['Which one?'], outcome: 'accepted' }, env)
       for (const args of [[], ['report', '7'], ['learn'], ['learn', 'list'], ['clear'], ['clear', 'x'], ['clear', '3'], ['help']]) {
         const out = script(env, 'report.mjs', ...args)
         assert.ok(out.trim() !== '', args.join(' '))
@@ -110,7 +110,7 @@ describe('İngilizce', () => {
       const report = script(env, 'report.mjs', 'report')
       assert.match(report, /Quality 40 · Impact 50/)
       assert.match(report, /- \(unknown\): 1 check · /)
-      assert.match(report, /password: \[hidden\] fix it/)
+      assert.match(report, /password: \[hidden\]\. Fix it/)
       assert.match(script(env, 'report.mjs', 'clear', 'all'), /1 check and 0 learned rules deleted/)
     }))
 

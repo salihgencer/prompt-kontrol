@@ -9,6 +9,8 @@ import {
   getRecentReviewsForLearning,
   getReport,
   listLearnings,
+  listProjects,
+  pruneLearnings,
   sanitizeHintText,
   upsertLearning,
 } from './lib/db.mjs'
@@ -96,8 +98,32 @@ export function formatReport(data, m = messages()) {
   return lines.join('\n')
 }
 
+function bypassPattern(prompt) {
+  return prompt.replace(/\s+/g, ' ').trim().slice(0, 60)
+}
+
+/** Every note `distillLearnings` could write from this record, in either language. */
+function notesOf({ status, prompt, open }) {
+  return Object.values(MESSAGES).flatMap(m =>
+    status === 'bypass'
+      ? [m.oftenBypassed(bypassPattern(prompt))]
+      : open.flatMap(question => [m.commonGap(question.trim()), m.preferredOwn(question.trim())]),
+  )
+}
+
+/** Each project learns from its own records only; without `project`, every project does. */
 export async function distillLearnings({ project, env = process.env } = {}) {
-  const scope = project || 'global'
+  if (!project) {
+    const all = { reviewed: 0, saved: [] }
+    for (const one of await listProjects(env)) {
+      const { reviewed, saved } = await distillLearnings({ project: one, env })
+      all.reviewed += reviewed
+      all.saved.push(...saved)
+    }
+    return all
+  }
+
+  const scope = project
   const m = messages(env)
   const known = new Set((await listLearnings(scope, env)).map(item => item.note))
   /** A note learned in the other language stays that note, rather than being learned twice. */
@@ -114,7 +140,7 @@ export async function distillLearnings({ project, env = process.env } = {}) {
 
   for (const row of rows) {
     if (row.status === 'bypass') {
-      const cleaned = row.prompt.replace(/\s+/g, ' ').trim().slice(0, 60)
+      const cleaned = bypassPattern(row.prompt)
       if (cleaned) bypassCounts.set(cleaned, (bypassCounts.get(cleaned) ?? 0) + 1)
       continue
     }
@@ -223,7 +249,7 @@ async function runCli(argv, env = process.env) {
     }
     console.log(m.learned(reviewed, saved.length))
     for (const item of saved) {
-      console.log(`- [${item.kind}] ${item.note}`)
+      console.log(`- [${shortProject(m, item.scope)} / ${item.kind}] ${item.note}`)
     }
     return
   }
@@ -243,6 +269,7 @@ async function runCli(argv, env = process.env) {
     if (/^\d+$/.test(target) && Number(target) > 0) {
       const days = Number(target)
       const removed = await clearReviews({ olderThanDays: days }, env)
+      await pruneLearnings(notesOf, env)
       console.log(m.clearedOld(days, removed))
       return
     }
