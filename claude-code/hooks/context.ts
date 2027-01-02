@@ -153,7 +153,8 @@ async function readRules($: EngineInterface, root: string): Promise<string> {
 async function readGit($: EngineInterface, root: string): Promise<string> {
   try {
     const { exitCode, stdout } = await $.process.run(
-      ['git', '-C', root, 'status', '--short', '--branch'],
+      // Without the lock on the index that another git command may need now.
+      ['git', '--no-optional-locks', '-C', root, 'status', '--short', '--branch'],
       { timeoutMs: 2_000 },
     )
 

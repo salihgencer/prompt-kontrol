@@ -293,7 +293,8 @@ export async function readGitStatus(root) {
   return new Promise(resolve => {
     execFile(
       'git',
-      ['-C', root, 'status', '--short', '--branch'],
+      // Without the lock on the index that another git command may need now.
+      ['--no-optional-locks', '-C', root, 'status', '--short', '--branch'],
       { timeout: GIT_TIMEOUT_MS, maxBuffer: 256 * 1024 },
       (error, stdout) => {
         if (error) return resolve('')

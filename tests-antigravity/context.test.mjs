@@ -273,6 +273,24 @@ describe('collectContext', () => {
     }
   })
 
+  test('git durumu okunurken .git/index dosyasına yazılmaz', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-git-'))
+    const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+    try {
+      git('init', '-q', '-b', 'deneme')
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'a')
+      git('add', 'a.txt')
+      // Aynı içerik, başka tarih: git status bunu görünce index'i tazelemek ister.
+      fs.utimesSync(path.join(dir, 'a.txt'), new Date(0), new Date(0))
+      const index = path.join(dir, '.git', 'index')
+      const before = fs.readFileSync(index)
+      assert.match(await readGitStatus(dir), /deneme[\s\S]*A {2}a\.txt/)
+      assert.ok(before.equals(fs.readFileSync(index)))
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test('boş oturum ve eksik yollarda varsayılan metinleri döner', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-empty-'))
     try {

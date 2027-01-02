@@ -175,6 +175,12 @@ describe('kontrol', () => {
     expect(seen.checked[0]!.includes('İKİNCİ SEVİYE')).toBe(false)
   })
 
+  test('git durumu, çalışan başka git komutunu engelleyecek kilit almadan okunur', async ($, on) => {
+    const seen = engine(on, { verdict: clear })
+    await $.prompt.submit(typed(VAGUE))
+    expect(seen.commands).toEqual(['git --no-optional-locks -C /proje status --short --branch'])
+  })
+
   test('kişisel dosya ve proje dışına giden bağlantı okunmaz', async ($, on) => {
     const seen = engine(on, {
       verdict: clear,
